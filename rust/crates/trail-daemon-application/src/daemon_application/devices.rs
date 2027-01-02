@@ -173,7 +173,7 @@ impl DaemonApplication {
     /// Only this directed operation prepares the device. A failed reconnect may still have
     /// changed the image, so the Doctor reads again on every outcome.
     pub async fn prepare_device(&self, device_id: &DeviceId, confirmed: bool) -> TrailResult<()> {
-        let _work = self.admit_work()?;
+        let work = self.admit_work()?;
         if !confirmed {
             return Err(TrailError::new(
                 TrailErrorCode::ConfirmationRequired,
@@ -191,8 +191,10 @@ impl DaemonApplication {
             .ok_or_else(|| TrailError::new(TrailErrorCode::DaemonUnavailable, "The daemon is stopping."))?;
         let target = device_id.clone();
         // Once the transition starts, finish reopening and notify observers even if the
-        // requesting client disconnects while Xcode is working.
+        // requesting client disconnects while Xcode is working. The permit goes along, so the
+        // daemon is not replaced halfway.
         tokio::spawn(async move {
+            let _work = work;
             let _finished = finished;
             application
                 .transition_device(&target, "prepare", false, |runtime, device_id| async move {

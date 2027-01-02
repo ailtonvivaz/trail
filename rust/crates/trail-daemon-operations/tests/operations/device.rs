@@ -432,6 +432,33 @@ async fn prepare_device_releases_the_claim_and_updates_readiness_even_on_failure
 }
 
 #[tokio::test]
+async fn a_phone_preparation_keeps_the_daemon_after_its_request_is_gone() {
+    let phone = "ios-device:00008150-001A2B3C4D5E6F70";
+    let daemon = std::sync::Arc::new(Daemon::with_iphone(phone));
+    let preparing = daemon.adapter.barrier(FakeSessionStage::PrepareDevice);
+    preparing.close();
+    let asking = daemon.clone();
+    let request = tokio::spawn(async move {
+        asking.json("prepareDevice", &json!({"deviceId": phone, "confirm": true})).await;
+    });
+    preparing.wait_for_arrivals(1).await;
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    let error = daemon.application.retire_if_idle().map(|_| ()).unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("daemon_busy"));
+
+    preparing.open();
+    let retired = async {
+        while daemon.application.retire_if_idle().is_err() {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(2), retired).await.unwrap();
+    daemon.application.begin_shutdown().await;
+    assert_eq!(daemon.count(FakeSessionStage::Create), 1);
+}
+
+#[tokio::test]
 async fn instance_discard_rejects_an_incomplete_reservation_or_a_remote_caller_before_lookup() {
     let daemon = Daemon::new();
     let id = format!("ios-instance:{}", "a".repeat(32));
