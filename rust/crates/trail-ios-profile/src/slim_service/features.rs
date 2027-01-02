@@ -23,6 +23,10 @@ struct Runtime {
 
 impl SimulatorSlimService {
     /// Unloads the profile's jobs in a guest that is already up, writing nothing at all.
+    ///
+    /// `None` means it stays as it is: the switch is off, the profile turns nothing off here, or
+    /// the runtime is not one this catalog was proved against, which [`state`](Self::state) then
+    /// says.
     pub async fn slim_running_device(&self, udid: &str, runtime_identifier: &str) -> Option<SimulatorProfileState> {
         let inner = &self.inner;
         let catalog = inner.catalog.as_ref()?;
@@ -32,6 +36,10 @@ impl SimulatorSlimService {
         }
         let runtime = inner.runtime(runtime_identifier).await?;
         if !catalog.supports_runtime_build(&runtime.build) {
+            // One with services a person turned off keeps saying which.
+            if self.state(udid).is_none_or(|state| state.condition == SimulatorProfileCondition::Stock) {
+                inner.record(udid, catalog.untouched(&runtime.build, SimulatorProfileCondition::UnsupportedRuntime));
+            }
             return None;
         }
         let inventory = match inner.inventory(&runtime).await {

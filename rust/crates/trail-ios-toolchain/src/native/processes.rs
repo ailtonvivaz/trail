@@ -5,15 +5,28 @@ use crate::boot_identity::HostProcessIdentity;
 
 /// Every process id of the host.
 pub fn all_process_ids() -> io::Result<Vec<i32>> {
-    // SAFETY: a null buffer of size zero asks for the number of processes.
-    let estimated = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
-    let estimated = usize::try_from(estimated).ok().filter(|count| *count > 0).ok_or_else(io::Error::last_os_error)?;
+    // SAFETY: the listing gets a null buffer of size zero, or one as long as it is told.
+    let pids = process_ids(|buffer, bytes| unsafe { libc::proc_listallpids(buffer, bytes) })?;
+    if pids.is_empty() { Err(io::Error::last_os_error()) } else { Ok(pids) }
+}
+
+/// The processes `parent` started, without reading the rest of the host's table. Empty when there
+/// is none, or no such parent.
+pub fn child_process_ids(parent: i32) -> io::Result<Vec<i32>> {
+    // SAFETY: as above.
+    process_ids(|buffer, bytes| unsafe { libc::proc_listchildpids(parent, buffer, bytes) })
+}
+
+fn process_ids(list: impl Fn(*mut libc::c_void, libc::c_int) -> libc::c_int) -> io::Result<Vec<i32>> {
+    // A null buffer of size zero asks for the number of processes.
+    let estimated = usize::try_from(list(std::ptr::null_mut(), 0))
+        .ok()
+        .filter(|count| *count > 0)
+        .ok_or_else(io::Error::last_os_error)?;
     // Room for processes started between the size query and the listing.
     let mut pids = vec![0_i32; estimated + 64];
     let bytes = libc::c_int::try_from(pids.len() * size_of::<i32>()).map_err(io::Error::other)?;
-    // SAFETY: the buffer is `bytes` long and lives through the call.
-    let count = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
-    let count = usize::try_from(count).ok().filter(|count| *count > 0).ok_or_else(io::Error::last_os_error)?;
+    let count = usize::try_from(list(pids.as_mut_ptr().cast(), bytes)).map_err(|_| io::Error::last_os_error())?;
     pids.truncate(count);
     pids.retain(|pid| *pid > 0);
     Ok(pids)

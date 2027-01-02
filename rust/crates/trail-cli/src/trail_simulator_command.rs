@@ -4,8 +4,8 @@ use trail_args::{Arg, arguments};
 use trail_client_models::{
     TrailSimulatorFeature, TrailSimulatorFeatureNotice, TrailSimulatorFeatureNoticeOrigin, TrailSimulatorFeatureUse,
     TrailSimulatorHomeLayout, TrailSimulatorHomeLayoutChange, TrailSimulatorMeasurement, TrailSimulatorProfile,
-    TrailSimulatorProfileCatalog, TrailSimulatorProfileChange, TrailSimulatorProfileSettings,
-    TrailSimulatorProfileState,
+    TrailSimulatorProfileCatalog, TrailSimulatorProfileChange, TrailSimulatorProfileCondition,
+    TrailSimulatorProfileSettings, TrailSimulatorProfileState,
 };
 
 use crate::environment::CommandEnvironment;
@@ -425,10 +425,18 @@ impl TrailRun for MeasureCommand {
 fn services_list_text(catalog: &TrailSimulatorProfileCatalog, profile: &TrailSimulatorProfile) -> String {
     let mode = if profile.slim_enabled { "slim" } else { "stock" };
     let mut lines = vec![format!("Simulators: {mode}, catalog v{}", catalog.version)];
+    // On a build Trail has not verified it turns nothing off, whatever the settings ask for.
+    let unverified_build = profile
+        .state
+        .as_ref()
+        .filter(|state| state.condition == TrailSimulatorProfileCondition::UnsupportedRuntime)
+        .map(|state| state.runtime_build.as_str());
 
     if let Some(device) = &profile.device_id {
         lines.push(format!("Device {device}:"));
-        if let Some(settings) = &profile.settings {
+        if let Some(build) = unverified_build {
+            lines.push(format!("  services: all on, Trail has not verified this list on iOS build {build} yet"));
+        } else if let Some(settings) = &profile.settings {
             let services = if settings.slim_enabled { "Trail turns some off" } else { "stock" };
             lines.push(format!("  services: {services}"));
         }
@@ -463,7 +471,7 @@ fn services_list_text(catalog: &TrailSimulatorProfileCatalog, profile: &TrailSim
         keep_labels: Vec::new(),
     });
     let row = |feature: &TrailSimulatorFeature| {
-        let mark = if settings.is_on(feature) { "on " } else { "off" };
+        let mark = if unverified_build.is_some() || settings.is_on(feature) { "on " } else { "off" };
         format!("  [{mark}] {}  ({} services)", feature.id, feature.labels.len())
     };
     if let Some(application) = &profile.application {

@@ -2,8 +2,8 @@
 //!
 //! - Death: kernel process events (`EVFILT_PROC NOTE_EXIT`) on the host pid of each user-app
 //!   process. The pid `simctl launch` prints is the host pid.
-//! - New processes: a fork event on `launchd_sim` triggers a read of the guest process table.
-//! - Message: one `log stream` narrowed to the crash lines processes write about themselves.
+//! - New processes: a fork event on `launchd_sim` triggers a read of what it started since.
+//! - Message: one `log stream` narrowed to the crash lines the user's apps write about themselves.
 //! - Report: a write event on the DiagnosticReports folders; a new `.ips` of this device is read
 //!   when it lands, 2 to 16 s after the death.
 
@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use tokio::io::unix::AsyncFd;
@@ -22,28 +21,36 @@ use trail_base::{EventSender, TrailError, TrailErrorCode, TrailResult};
 use trail_diagnostics::{
     CrashDiscovery, CrashEvidence, CrashProcessExit, CrashProcessStart, CrashSource, CrashSourceKind,
 };
-use trail_ios_profile::{LaunchdSimGuestProcess, LaunchdSimProcessSampler};
+use trail_ios_profile::LaunchdSimProcessSampler;
 use trail_ios_toolchain::read_property_list;
 use trail_logging::LogValue;
 
+use super::started_processes::{StartedProcess, StartedProcesses};
 use super::{IosDiagnosticReportsScanner, LOG};
 use crate::native::{self, KernelEvent, KernelQueue};
 
+/// In the executable path of every app a person installed; a system app is in the runtime.
 const USER_APPLICATION_MARKER: &str = "/data/Containers/Bundle/Application/";
 const RESCAN_COALESCE: Duration = Duration::from_millis(250);
 /// How long an app exit waits to tell a crash from the whole Simulator stopping.
 const SHUTDOWN_SETTLE: Duration = Duration::from_millis(300);
-/// How long an exited user app's pid is still accepted for its crash log lines.
-const EXITED_APPLICATION_MEMORY: Duration = Duration::from_secs(10);
 const REPORT_RETRY_DELAY: Duration = Duration::from_secs(1);
 const REPORT_MAXIMUM_ATTEMPTS: u32 = 8;
 
-pub const CRASH_LOG_PREDICATE: &str = "eventMessage CONTAINS \"Fatal error: \" OR \
-eventMessage CONTAINS \"Precondition failed: \" OR \
-eventMessage CONTAINS \"Assertion failed: \" OR \
-eventMessage BEGINSWITH \"*** Terminating app due to uncaught exception\" OR \
-eventMessage CONTAINS \"RCTFatal\" OR \
-eventMessage CONTAINS \"Unhandled JS Exception\"";
+/// The crash lines of the user's apps alone: a system process dying in a Swift trap (`PosterBoard`
+/// does) would become a crash with no app, which concerns any action. The path comes first, which
+/// spares the Simulator from searching the text of every other process's messages.
+pub(super) fn crash_log_predicate() -> String {
+    format!(
+        "processImagePath CONTAINS \"{USER_APPLICATION_MARKER}\" AND (\
+         eventMessage CONTAINS \"Fatal error: \" OR \
+         eventMessage CONTAINS \"Precondition failed: \" OR \
+         eventMessage CONTAINS \"Assertion failed: \" OR \
+         eventMessage BEGINSWITH \"*** Terminating app due to uncaught exception\" OR \
+         eventMessage CONTAINS \"RCTFatal\" OR \
+         eventMessage CONTAINS \"Unhandled JS Exception\")"
+    )
+}
 
 /// `CFBundleIdentifier` of the `.app` that holds `executable_path` (`…/X.app/X`), read from the
 /// host's copy of the Simulator's file system; `None` when there is no readable Info.plist.
@@ -59,58 +66,6 @@ pub fn bundle_identifier(executable_path: &str) -> Option<String> {
         .and_then(plist::Value::as_string)
         .filter(|identifier| !identifier.is_empty())
         .map(str::to_owned)
-}
-
-#[derive(Default)]
-struct Known {
-    armed: HashSet<i32>,
-    /// A crash line can reach the log after its process is gone.
-    recently_exited: HashMap<i32, Instant>,
-}
-
-/// The pids of the user's apps, as the watcher knows them and the log reader asks.
-pub(super) struct UserProcesses {
-    udid: String,
-    sampler: LaunchdSimProcessSampler,
-    known: Mutex<Known>,
-}
-
-impl UserProcesses {
-    pub(super) fn udid(&self) -> &str {
-        &self.udid
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Known> {
-        self.known.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    async fn guest_processes(&self) -> Option<Vec<LaunchdSimGuestProcess>> {
-        let (sampler, udid) = (self.sampler.clone(), self.udid.clone());
-        blocking(move || sampler.guest_processes(&udid)).await.flatten()
-    }
-
-    /// Whether the process is one of the user's apps. The Simulator's log carries every process,
-    /// and a system one dying in a Swift trap (`PosterBoard` does) would otherwise become a crash
-    /// with no app, which concerns any action. An app not armed yet (it just launched) is looked
-    /// up in the process table.
-    pub(super) async fn is_user_application(&self, pid: i32) -> bool {
-        {
-            let mut known = self.lock();
-            if known.armed.contains(&pid) {
-                return true;
-            }
-            known.recently_exited.retain(|_, exited| exited.elapsed() < EXITED_APPLICATION_MEMORY);
-            if known.recently_exited.contains_key(&pid) {
-                return true;
-            }
-        }
-        self.guest_processes()
-            .await
-            .unwrap_or_default()
-            .iter()
-            .find(|process| process.pid == pid)
-            .is_some_and(|process| process.executable_path.contains(USER_APPLICATION_MARKER))
-    }
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
@@ -139,11 +94,12 @@ struct WatchedProcess {
 }
 
 pub(super) struct CrashWatcher {
-    processes: Arc<UserProcesses>,
+    udid: String,
     applications: Vec<InstalledApplication>,
     scanner: IosDiagnosticReportsScanner,
     output: EventSender<TrailResult<CrashEvidence>>,
     root: i32,
+    started: StartedProcesses,
     watched: HashMap<i32, WatchedProcess>,
     /// Open while their events are watched.
     folders: Vec<File>,
@@ -171,10 +127,6 @@ pub(super) struct ArmedWatcher {
 }
 
 impl ArmedWatcher {
-    pub(super) fn processes(&self) -> Arc<UserProcesses> {
-        self.watcher.processes.clone()
-    }
-
     /// Delivers events until `stop`, or until the Simulator stops, which also raises `stop`.
     pub(super) async fn run(mut self, stop: CancellationToken) {
         loop {
@@ -219,9 +171,8 @@ impl CrashWatcher {
         scanner: IosDiagnosticReportsScanner,
         output: EventSender<TrailResult<CrashEvidence>>,
     ) -> TrailResult<ArmedWatcher> {
-        let sampler = LaunchdSimProcessSampler::default();
-        let (locator, device) = (sampler.clone(), udid.clone());
-        let root = blocking(move || locator.root_process_id(&device)).await.flatten();
+        let device = udid.clone();
+        let root = blocking(move || LaunchdSimProcessSampler::default().root_process_id(&device)).await.flatten();
         let root = root.ok_or_else(|| not_booted(&udid))?;
         let queue = KernelQueue::new().map_err(|error| kernel_failure(&error))?;
         // Reports already on disk are history, never a live crash.
@@ -232,11 +183,12 @@ impl CrashWatcher {
             not_booted(&udid)
         })?;
         let mut watcher = Self {
-            processes: Arc::new(UserProcesses { udid, sampler, known: Mutex::default() }),
+            udid,
             applications,
             scanner,
             output,
             root,
+            started: StartedProcesses::default(),
             watched: HashMap::new(),
             folders: Vec::new(),
             seen_reports,
@@ -272,14 +224,11 @@ impl CrashWatcher {
             match event {
                 KernelEvent::Process { pid, exited, forked } if pid == self.root => {
                     if exited {
-                        LOG.debug(
-                            "launchd_sim exited; the Simulator stopped",
-                            &[("device", LogValue::id(self.processes.udid()))],
-                        );
+                        LOG.debug("launchd_sim exited; the Simulator stopped", &[("device", LogValue::id(&self.udid))]);
                         return false;
                     }
-                    if forked && !self.timers.iter().any(|(_, timer)| matches!(timer, Timer::Rescan)) {
-                        self.timers.push((Instant::now() + RESCAN_COALESCE, Timer::Rescan));
+                    if forked {
+                        self.rescan_soon();
                     }
                 }
                 KernelEvent::Process { pid, exited, .. } => {
@@ -306,7 +255,7 @@ impl CrashWatcher {
                     if native::process_is_gone(self.root) {
                         LOG.debug(
                             "App exit during Simulator shutdown dropped",
-                            &[("device", LogValue::id(self.processes.udid())), ("pid", LogValue::public(exit.pid))],
+                            &[("device", LogValue::id(&self.udid)), ("pid", LogValue::public(exit.pid))],
                         );
                     } else {
                         self.output.send(Ok(CrashEvidence::ProcessExited(exit)));
@@ -317,16 +266,34 @@ impl CrashWatcher {
         }
     }
 
+    fn rescan_soon(&mut self) {
+        if !self.timers.iter().any(|(_, timer)| matches!(timer, Timer::Rescan)) {
+            self.timers.push((Instant::now() + RESCAN_COALESCE, Timer::Rescan));
+        }
+    }
+
     async fn rescan(&mut self, queue: &KernelQueue) {
-        let Some(processes) = self.processes.guest_processes().await else { return };
-        for process in processes {
+        let (root, mut started) = (self.root, std::mem::take(&mut self.started));
+        let Some((started, new)) = blocking(move || {
+            let new = started.take(root);
+            (started, new)
+        })
+        .await
+        else {
+            return;
+        };
+        self.started = started;
+        if self.started.awaits_launch() {
+            self.rescan_soon();
+        }
+        for process in new {
             if !self.watched.contains_key(&process.pid) && process.executable_path.contains(USER_APPLICATION_MARKER) {
                 self.watch_application(process, queue);
             }
         }
     }
 
-    fn watch_application(&mut self, process: LaunchdSimGuestProcess, queue: &KernelQueue) {
+    fn watch_application(&mut self, process: StartedProcess, queue: &KernelQueue) {
         let pid = process.pid;
         // The bundle's own Info.plist names the app; the installed apps are a snapshot from when
         // the watch opened and miss what was installed since (each install is a new path).
@@ -349,7 +316,6 @@ impl CrashWatcher {
             SystemTime::now(),
         ))));
         self.watched.insert(pid, WatchedProcess { application_id, name });
-        self.processes.lock().armed.insert(pid);
         // A process that ended between the table read and the watch never fires: check once.
         if let Err(error) = watching {
             LOG.debug(
@@ -365,11 +331,6 @@ impl CrashWatcher {
     fn process_exited(&mut self, pid: i32, queue: &KernelQueue) {
         let Some(process) = self.watched.remove(&pid) else { return };
         queue.unwatch_process(pid);
-        {
-            let mut known = self.processes.lock();
-            known.armed.remove(&pid);
-            known.recently_exited.insert(pid, Instant::now());
-        }
         let now = SystemTime::now();
         let exit = CrashProcessExit::new(
             pid,
@@ -399,7 +360,7 @@ impl CrashWatcher {
         if self.seen_reports.contains(&name) {
             return;
         }
-        let (scanner, udid, path) = (self.scanner.clone(), self.processes.udid().to_owned(), file.clone());
+        let (scanner, udid, path) = (self.scanner.clone(), self.udid.clone(), file.clone());
         let report = blocking(move || scanner.read(&path, &udid, SystemTime::now())).await.flatten();
         if let Some(report) = report {
             self.report_attempts.remove(&name);

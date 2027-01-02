@@ -314,6 +314,18 @@ async fn a_stock_simulator_lists_every_feature_as_on() {
 }
 
 #[tokio::test]
+async fn a_build_trail_has_not_verified_lists_every_feature_as_on_and_says_why() {
+    let mut untouched = state(TrailSimulatorProfileCondition::UnsupportedRuntime, TrailSimulatorProfilePhase::Boot, 0);
+    untouched.phase = None;
+    untouched.runtime_build = "25A1".to_owned();
+
+    let text = listing(profile(Some(untouched), Vec::new()), &[]).await;
+
+    assert!(!text.contains("[off]"), "{text}");
+    assert!(text.contains("services: all on, Trail has not verified this list on iOS build 25A1 yet"), "{text}");
+}
+
+#[tokio::test]
 async fn apple_widgets_on_the_home_screen_are_offered_never_cleared_by_themselves() {
     let text = home_screen(layout(7, None, false)).await;
 

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use async_trait::async_trait;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
+use tokio::sync::Notify;
 use tokio::task::{AbortHandle, JoinError};
 use trail_base::{
     EventStream, OnDrop, RetryBackoff, SharedClock, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult,
@@ -20,6 +21,19 @@ use super::application_context_demand::ApplicationContextDemand;
 use super::application_context_snapshot_stream::{ApplicationContextSnapshotHub, ApplicationContextSnapshotStream};
 
 static LOG: Logger = Logger::new(Area::Runtime, "application-context");
+
+/// How often a healthy context is read on top of an open observation. A degraded one is read either
+/// way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ApplicationContextHeartbeat {
+    /// The read tells what the observation does not.
+    EveryInterval,
+    /// The observation tells everything the read does, and the read is expensive for the device:
+    /// one within an interval of each change, then ever further apart while nothing changes.
+    RarerWhenQuiet,
+    /// The observation is itself a reading of the device on a cadence.
+    Never,
+}
 
 /// Platform events of the application context; the first error ends it.
 pub type ApplicationContextObservationStream = EventStream<TrailResult<ApplicationContextObservation>>;
@@ -44,11 +58,8 @@ pub trait ApplicationContextConnection: DeviceSessionConnection {
         let _ = demand;
     }
 
-    /// `observe_application_context` is itself a reading of the device on a cadence (the physical
-    /// iPhone): a healthy context then needs no heartbeat pull on top of it, only the degraded
-    /// recovery does.
-    fn application_context_observation_reads(&self) -> bool {
-        false
+    fn application_context_heartbeat(&self) -> ApplicationContextHeartbeat {
+        ApplicationContextHeartbeat::EveryInterval
     }
 }
 
@@ -241,6 +252,8 @@ struct Inner {
     heartbeat_interval_nanoseconds: u64,
     degraded_interval_nanoseconds: u64,
     degraded_ceiling_nanoseconds: u64,
+    /// The context changed or degraded: a heartbeat grown far apart comes back to its interval.
+    changed: Notify,
     state: Mutex<State>,
 }
 
@@ -250,6 +263,8 @@ pub struct SessionApplicationContext(Arc<Inner>);
 
 impl SessionApplicationContext {
     const FOREGROUND_POLL_NANOSECONDS: u64 = 100_000_000;
+    /// How far apart the reads of a quiet context get, in heartbeat intervals.
+    const QUIET_CEILING_INTERVALS: u64 = 12;
 
     /// How long after a launch's confirmation gave up a screen read keeps waiting for the app.
     pub const PENDING_FOREGROUND_GRACE_NANOSECONDS: u64 = 5_000_000_000;
@@ -282,6 +297,7 @@ impl SessionApplicationContext {
             heartbeat_interval_nanoseconds,
             degraded_interval_nanoseconds,
             degraded_ceiling_nanoseconds,
+            changed: Notify::new(),
             state: Mutex::new(State {
                 observation: None,
                 fixed_application_id,
@@ -439,9 +455,7 @@ impl SessionApplicationContext {
                 if state.stopped || clock.now() >= deadline {
                     // The next operation must reconcile if no post-launch read answered.
                     if needs_refresh && state.health == ApplicationContextHealth::Healthy {
-                        state.health = ApplicationContextHealth::PullOnly;
-                        state.last_failure_code = Some(TrailErrorCode::Timeout);
-                        self.publish_snapshot(&state);
+                        self.mark_degraded(&mut state, TrailErrorCode::Timeout);
                     }
                     state.pending_foreground = Some((
                         application_id.to_owned(),
@@ -835,7 +849,9 @@ impl SessionApplicationContext {
         let inner = &self.0;
         let mut degraded_backoff =
             RetryBackoff::new(inner.degraded_interval_nanoseconds, inner.degraded_ceiling_nanoseconds, 0.0);
-        let observation_reads = inner.connection.application_context_observation_reads();
+        let quiet_ceiling = inner.heartbeat_interval_nanoseconds.saturating_mul(Self::QUIET_CEILING_INTERVALS);
+        let mut quiet_backoff = RetryBackoff::new(inner.heartbeat_interval_nanoseconds, quiet_ceiling, 0.0);
+        let heartbeat = inner.connection.application_context_heartbeat();
         loop {
             let (health, observing, stopped) = {
                 let state = self.lock();
@@ -845,19 +861,24 @@ impl SessionApplicationContext {
                 return;
             }
             let healthy = health == ApplicationContextHealth::Healthy;
-            if healthy && observation_reads && observing {
-                // The observation reads the device itself: no pull on top of it while healthy.
+            if healthy {
                 degraded_backoff.reset();
-                self.pause(inner.heartbeat_interval_nanoseconds).await;
-                continue;
             }
-            let interval = if healthy {
-                degraded_backoff.reset();
-                inner.heartbeat_interval_nanoseconds
-            } else {
-                degraded_backoff.next_delay()
-            };
-            self.pause(interval).await;
+            match heartbeat {
+                ApplicationContextHeartbeat::Never if healthy && observing => {
+                    self.pause(inner.heartbeat_interval_nanoseconds).await;
+                    continue;
+                }
+                ApplicationContextHeartbeat::RarerWhenQuiet if healthy && observing => {
+                    self.pause_while_quiet(&mut quiet_backoff).await;
+                }
+                _ => {
+                    quiet_backoff.reset();
+                    let interval =
+                        if healthy { inner.heartbeat_interval_nanoseconds } else { degraded_backoff.next_delay() };
+                    self.pause(interval).await;
+                }
+            }
             let is_recovery = {
                 let state = self.lock();
                 if state.stopped {
@@ -873,6 +894,22 @@ impl SessionApplicationContext {
                         return;
                     }
                     self.degrade(error.code);
+                }
+            }
+        }
+    }
+
+    /// Waits longer and longer between reads while nothing changes. A change brings the next read
+    /// within an interval of itself: what the observation could miss comes along with it.
+    async fn pause_while_quiet(&self, backoff: &mut RetryBackoff) {
+        let clock = &self.0.clock;
+        let mut due = clock.now().saturating_add(backoff.next_delay());
+        loop {
+            tokio::select! {
+                () = clock.sleep_until(due) => return,
+                () = self.0.changed.notified() => {
+                    backoff.reset();
+                    due = due.min(clock.now().saturating_add(backoff.next_delay()));
                 }
             }
         }
@@ -921,10 +958,14 @@ impl SessionApplicationContext {
     }
 
     fn degrade(&self, code: TrailErrorCode) {
-        let mut state = self.lock();
+        self.mark_degraded(&mut self.lock(), code);
+    }
+
+    fn mark_degraded(&self, state: &mut State, code: TrailErrorCode) {
         state.health = ApplicationContextHealth::PullOnly;
         state.last_failure_code = Some(code);
-        self.publish_snapshot(&state);
+        self.publish_snapshot(state);
+        self.0.changed.notify_one();
     }
 
     fn apply(&self, candidate: ApplicationContextObservation, source: ObservationSource) {
@@ -972,6 +1013,7 @@ impl SessionApplicationContext {
         state.health = ApplicationContextHealth::Healthy;
         state.last_failure_code = None;
         self.publish_snapshot(&state);
+        self.0.changed.notify_one();
     }
 
     fn publish_snapshot(&self, state: &State) {

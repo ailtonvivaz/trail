@@ -254,6 +254,24 @@ async fn an_unvalidated_runtime_boots_stock() {
 }
 
 #[tokio::test]
+async fn a_running_device_on_an_unvalidated_runtime_is_left_alone_and_says_so() {
+    for known_as_stock in [false, true] {
+        let world = world_with(push_on(), Setup { runtime_build: "25A1", ..Default::default() });
+        world.set_running(&HIDDEN);
+        if known_as_stock {
+            world.service.restore_stock(UDID, RUNTIME).await.unwrap();
+        }
+
+        assert!(world.service.slim_running_device(UDID, RUNTIME).await.is_none());
+
+        let state = world.service.state(UDID).unwrap();
+        assert_eq!(state.condition, SimulatorProfileCondition::UnsupportedRuntime, "stock before: {known_as_stock}");
+        assert_eq!(state.runtime_build, "25A1");
+        assert_eq!(world.running(), strings(&HIDDEN));
+    }
+}
+
+#[tokio::test]
 async fn foreign_overrides_are_left_alone() {
     let world = world(push_on());
     world.seed_store("com.apple.sleepd", true);

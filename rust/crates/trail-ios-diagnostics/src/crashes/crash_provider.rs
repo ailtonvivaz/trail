@@ -13,9 +13,9 @@ use trail_diagnostics::{
 use trail_ios_toolchain::SimulatorCommand;
 use trail_logging::LogValue;
 
-use super::crash_watcher::CrashWatcher;
+use super::LOG;
+use super::crash_watcher::{CrashWatcher, crash_log_predicate};
 use super::log_signals::LogSignals;
-use super::{CRASH_LOG_PREDICATE, LOG};
 use crate::IosSimulatorDiagnosticsProvider;
 
 const BUFFERED_EVIDENCE: usize = 256;
@@ -49,7 +49,7 @@ impl<S: Send + Sync + 'static> CrashEvidenceProvider<S> for IosSimulatorDiagnost
         let udid = target.device_id.native_identifier().to_owned();
         let command = SimulatorCommand::new(
             &self.configuration.xcrun_path,
-            ["simctl", "spawn", &udid, "log", "stream", "--style", "ndjson", "--predicate", CRASH_LOG_PREDICATE],
+            ["simctl", "spawn", &udid, "log", "stream", "--style", "ndjson", "--predicate", &crash_log_predicate()],
         );
         let (output, events) = event_stream(Buffering::Oldest(BUFFERED_EVIDENCE));
         let stop = CancellationToken::new();
@@ -60,12 +60,12 @@ impl<S: Send + Sync + 'static> CrashEvidenceProvider<S> for IosSimulatorDiagnost
             }
         });
         let watcher =
-            CrashWatcher::arm(udid, target.applications.clone(), self.reports.clone(), output.clone()).await?;
+            CrashWatcher::arm(udid.clone(), target.applications.clone(), self.reports.clone(), output.clone()).await?;
         let signals = LogSignals {
             follower: self.log_follower.clone(),
             command,
             maximum_line_bytes: self.maximum_log_line_bytes(),
-            processes: watcher.processes(),
+            udid,
             output,
         };
         let tasks = vec![tokio::spawn(watcher.run(stop.clone())), tokio::spawn(signals.run(stop.clone()))];

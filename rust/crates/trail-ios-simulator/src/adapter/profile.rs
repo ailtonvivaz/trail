@@ -6,8 +6,8 @@ use async_trait::async_trait;
 use trail_base::{DeviceId, DeviceNamespace, TrailError, TrailErrorCode, TrailResult};
 use trail_device::{
     DeviceObservedState, SimulatorAppFeatureEvidence, SimulatorFeatureId, SimulatorHomeLayoutChange,
-    SimulatorHomeLayoutStatus, SimulatorProcessEntry, SimulatorProfileCatalogSummary, SimulatorProfileMeasurement,
-    SimulatorProfileOperating, SimulatorProfileState,
+    SimulatorHomeLayoutStatus, SimulatorProcessEntry, SimulatorProfileCatalogSummary, SimulatorProfileCondition,
+    SimulatorProfileMeasurement, SimulatorProfileOperating, SimulatorProfileState,
 };
 use trail_ios_profile::{LaunchdSimProcessSampler, SimulatorAppFeatureInference};
 use trail_ios_toolchain::SimulatorCommand;
@@ -37,13 +37,26 @@ impl SimulatorProfileOperating for IosSimulatorAdapter {
                 device_id,
             ));
         }
-        self.slim_service.slim_running_device(device_id.native_identifier(), &device.runtime).await.ok_or_else(|| {
-            TrailError::new(
+        let udid = device_id.native_identifier();
+        if let Some(state) = self.slim_service.slim_running_device(udid, &device.runtime).await {
+            return Ok(state);
+        }
+        let unverified = self
+            .slim_service
+            .state(udid)
+            .filter(|state| state.condition == SimulatorProfileCondition::UnsupportedRuntime);
+        let refusal = match unverified {
+            Some(state) => TrailError::new(
+                TrailErrorCode::CapabilityUnavailable,
+                "Trail has not verified its list of services on this iOS build yet, so it leaves this Simulator alone.",
+            )
+            .detail("runtimeBuild", state.runtime_build),
+            None => TrailError::new(
                 TrailErrorCode::CapabilityUnavailable,
                 "This Simulator's profile leaves nothing to turn off.",
-            )
-            .detail("deviceId", device_id.as_str())
-        })
+            ),
+        };
+        Err(refusal.detail("deviceId", device_id.as_str()))
     }
 
     async fn set_simulator_feature(
