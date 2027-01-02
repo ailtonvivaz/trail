@@ -360,6 +360,18 @@ fn lines_from_before_the_boot_are_dropped() {
 }
 
 #[test]
+fn a_live_line_is_from_when_the_guest_wrote_it() {
+    let written_at = |line: &str, wall_now| IosSimulatorApplicationContextProvider::written_at(line, wall_now, 5_000);
+    let line = stamped("2026-10-27 21:03:52.786", "Setting process visibility to: Foreground");
+    let wrote = date("2026-10-27 21:03:52.786");
+    assert_eq!(written_at(&line, wrote + Duration::from_nanos(2_000)), 3_000);
+    // Longer ago than the clock counts, a wall clock set back, and a line without a time.
+    assert_eq!(written_at(&line, wrote + Duration::from_secs(1)), 0);
+    assert_eq!(written_at(&line, wrote - Duration::from_secs(1)), 5_000);
+    assert_eq!(written_at("continued", wrote), 5_000);
+}
+
+#[test]
 fn a_line_without_a_timestamp_follows_the_entry_before_it() {
     let lines = vec![
         stamped("2026-07-26 10:49:03.000", "old"),

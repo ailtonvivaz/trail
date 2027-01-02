@@ -165,7 +165,7 @@ impl IosSimulatorApplicationContextProvider {
             && let Some(surface) = state.live_surface.clone()
         {
             let visible = state.live_visible.clone();
-            return self.next_observation(&mut state, surface, visible);
+            return self.next_observation(&mut state, surface, visible, self.inner.options.clock.now());
         }
         let replayed = FrontBoardLineParser::replay_visible(&lines);
         let surface = FrontBoardLineParser::surface(replayed.as_ref());
@@ -175,7 +175,7 @@ impl IosSimulatorApplicationContextProvider {
         if let Some(replayed) = replayed {
             state.visible = replayed;
         }
-        self.next_observation(&mut state, surface, visible)
+        self.next_observation(&mut state, surface, visible, self.inner.options.clock.now())
     }
 
     /// Whether [`history_window`](Self::history_window) reaches back to the boot: then an app the
@@ -213,6 +213,14 @@ impl IosSimulatorApplicationContextProvider {
             .collect()
     }
 
+    /// When the guest wrote `line`, on the clock that reads `now` at `wall_now`. The stream of a
+    /// busy Mac delivers a line late, and what it tells is from then. `now` for a line that does not
+    /// say.
+    pub fn written_at(line: &str, wall_now: SystemTime, now: u64) -> u64 {
+        let age = line_time(line).and_then(|written| wall_now.duration_since(written).ok()).unwrap_or_default();
+        now.saturating_sub(u64::try_from(age.as_nanos()).unwrap_or(u64::MAX))
+    }
+
     /// Applies one live log line, sending what it changed.
     pub fn consume(&self, line: &str, sender: &ApplicationContextSender) {
         let Some(event) = FrontBoardLineParser::event(line) else { return };
@@ -227,12 +235,15 @@ impl IosSimulatorApplicationContextProvider {
             return;
         }
         state.pending_home = None;
+        // In this order: time lost between the two readings makes the line older, never newer.
+        let now = self.inner.options.clock.now();
+        let written_at = Self::written_at(line, SystemTime::now(), now);
         if let Some(top) = top {
-            self.send(&mut state, ApplicationSurface::Application(top), on_screen, sender);
+            self.send(&mut state, ApplicationSurface::Application(top), on_screen, written_at, sender);
             return;
         }
         if matches!(event, FrontBoardEvent::Terminated(_) | FrontBoardEvent::Home) {
-            self.send(&mut state, ApplicationSurface::Home, Vec::new(), sender);
+            self.send(&mut state, ApplicationSurface::Home, Vec::new(), written_at, sender);
             return;
         }
         let inner = Arc::downgrade(&self.inner);
@@ -248,7 +259,8 @@ impl IosSimulatorApplicationContextProvider {
     fn send_home_if_still_empty(&self, sender: &ApplicationContextSender) {
         let mut state = self.state();
         if state.visible.top().is_none() {
-            self.send(&mut state, ApplicationSurface::Home, Vec::new(), sender);
+            let now = self.inner.options.clock.now();
+            self.send(&mut state, ApplicationSurface::Home, Vec::new(), now, sender);
         }
     }
 
@@ -257,11 +269,12 @@ impl IosSimulatorApplicationContextProvider {
         state: &mut State,
         surface: ApplicationSurface,
         visible: Vec<String>,
+        observed_at: u64,
         sender: &ApplicationContextSender,
     ) {
         state.live_surface = Some(surface.clone());
         state.live_visible.clone_from(&visible);
-        match self.next_observation(state, surface, visible) {
+        match self.next_observation(state, surface, visible, observed_at) {
             Ok(observation) => {
                 sender.send(Ok(observation));
             }
@@ -277,6 +290,7 @@ impl IosSimulatorApplicationContextProvider {
         state: &mut State,
         surface: ApplicationSurface,
         visible: Vec<String>,
+        observed_at: u64,
     ) -> TrailResult<ApplicationContextObservation> {
         state.sequence = state.sequence.wrapping_add(1);
         let visible = if surface == ApplicationSurface::Home { Vec::new() } else { visible };
@@ -288,7 +302,7 @@ impl IosSimulatorApplicationContextProvider {
             home_application_id: Some(IosSimulatorProcessIdentity::SPRING_BOARD_BUNDLE_IDENTIFIER.to_owned()),
             generation: self.inner.options.generation,
             sequence: state.sequence,
-            observed_at_monotonic_nanoseconds: self.inner.options.clock.now(),
+            observed_at_monotonic_nanoseconds: observed_at,
         })
     }
 }

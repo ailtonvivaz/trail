@@ -231,6 +231,36 @@ struct State {
     /// in ~0.7 s, slower right after the Session opened), and a read right after it must not
     /// refuse an app that is still coming up.
     pending_foreground: Option<(String, u64)>,
+    /// The relaunch the observation is followed for, from before it was asked for.
+    relaunch: Option<Relaunch>,
+}
+
+/// What the observation told of an application since its relaunch was about to be asked for.
+struct Relaunch {
+    application_id: String,
+    requested_at_monotonic_nanoseconds: u64,
+    /// When the platform had ended the process; `None` until then.
+    terminated_at_monotonic_nanoseconds: Option<u64>,
+    /// The observation told an end of the process since the request.
+    ended: bool,
+    returned: bool,
+}
+
+impl Relaunch {
+    /// Only an observation tells it: a read says what is in front, not that the process is another.
+    /// One that arrives late is from when it happened: in front before the process to replace was
+    /// gone is that process, even one that crashed and came back in between.
+    fn observe(&mut self, observation: &ApplicationContextObservation) {
+        let observed_at = observation.observed_at_monotonic_nanoseconds;
+        if observed_at < self.requested_at_monotonic_nanoseconds {
+            return;
+        }
+        let run_state = observation.run_state.as_ref();
+        self.ended |= run_state.and_then(|state| state.is_running(&self.application_id)) == Some(false);
+        self.returned = self.ended
+            && self.terminated_at_monotonic_nanoseconds.is_some_and(|terminated_at| observed_at >= terminated_at)
+            && observation.surface.foreground_application_id() == Some(self.application_id.as_str());
+    }
 }
 
 impl State {
@@ -254,6 +284,8 @@ struct Inner {
     degraded_ceiling_nanoseconds: u64,
     /// The context changed or degraded: a heartbeat grown far apart comes back to its interval.
     changed: Notify,
+    /// A followed relaunch went on, or nothing observes it any more.
+    relaunch_changed: Notify,
     state: Mutex<State>,
 }
 
@@ -263,6 +295,9 @@ pub struct SessionApplicationContext(Arc<Inner>);
 
 impl SessionApplicationContext {
     const FOREGROUND_POLL_NANOSECONDS: u64 = 100_000_000;
+    /// How long the observation has to show a relaunch before the context is read for it. On an iOS
+    /// Simulator the process ends about 0.1 s after the request and the app is back 0.15 s later.
+    const RELAUNCH_OBSERVATION_NANOSECONDS: u64 = 1_000_000_000;
     /// How far apart the reads of a quiet context get, in heartbeat intervals.
     const QUIET_CEILING_INTERVALS: u64 = 12;
 
@@ -298,6 +333,7 @@ impl SessionApplicationContext {
             degraded_interval_nanoseconds,
             degraded_ceiling_nanoseconds,
             changed: Notify::new(),
+            relaunch_changed: Notify::new(),
             state: Mutex::new(State {
                 observation: None,
                 fixed_application_id,
@@ -313,6 +349,7 @@ impl SessionApplicationContext {
                 stopped: false,
                 observing: false,
                 pending_foreground: None,
+                relaunch: None,
             }),
         }))
     }
@@ -411,6 +448,72 @@ impl SessionApplicationContext {
         self.await_foreground_polling(application_id, timeout_nanoseconds, Self::FOREGROUND_POLL_NANOSECONDS).await
     }
 
+    /// Follows `application_id` in the observation from now on, and says whether it does. Called
+    /// right before its process is ended for a relaunch, so that
+    /// [`Self::await_foreground_after_relaunch`] can take that end and the app in front again as the
+    /// confirmation; [`Self::relaunch_terminated`] comes between the two. A read confirms the
+    /// relaunch of an app not known to run, whose end nothing would tell, and every one where the
+    /// observation tells less than a read.
+    pub fn expect_relaunch(&self, application_id: &str) -> bool {
+        let mut state = self.lock();
+        let runs = state
+            .observation
+            .as_ref()
+            .and_then(|observation| observation.run_state.as_ref())
+            .and_then(|run_state| run_state.is_running(application_id));
+        let follows = runs == Some(true)
+            && self.0.connection.application_context_heartbeat() == ApplicationContextHeartbeat::RarerWhenQuiet;
+        state.relaunch = follows.then(|| Relaunch {
+            application_id: application_id.to_owned(),
+            requested_at_monotonic_nanoseconds: self.0.clock.now(),
+            terminated_at_monotonic_nanoseconds: None,
+            ended: false,
+            returned: false,
+        });
+        follows
+    }
+
+    /// The process of the followed relaunch is gone and the app was not opened again yet: in front
+    /// from now on, it is the new one.
+    pub fn relaunch_terminated(&self) {
+        if let Some(relaunch) = &mut self.lock().relaunch {
+            relaunch.terminated_at_monotonic_nanoseconds = Some(self.0.clock.now());
+        }
+    }
+
+    /// Waits for the observation to show the followed relaunch of `application_id`. `false` when
+    /// it did not in time, or nothing is followed or observed.
+    async fn observed_relaunch(&self, application_id: &str, deadline: u64) -> bool {
+        let clock = &self.0.clock;
+        let deadline = deadline.min(clock.now().saturating_add(Self::RELAUNCH_OBSERVATION_NANOSECONDS));
+        loop {
+            let changed = self.0.relaunch_changed.notified();
+            {
+                let mut state = self.lock();
+                let healthy = !state.stopped && state.health == ApplicationContextHealth::Healthy;
+                let followed = state.relaunch.as_ref().filter(|relaunch| relaunch.application_id == application_id);
+                match followed.map(|relaunch| relaunch.returned) {
+                    Some(true) => {
+                        state.relaunch = None;
+                        if state.pending_foreground.as_ref().is_some_and(|(pending, _)| pending == application_id) {
+                            state.pending_foreground = None;
+                        }
+                        return true;
+                    }
+                    Some(false) if healthy && clock.now() < deadline => {}
+                    _ => {
+                        state.relaunch = None;
+                        return false;
+                    }
+                }
+            }
+            tokio::select! {
+                () = changed => {}
+                () = clock.sleep_until(deadline) => {}
+            }
+        }
+    }
+
     /// A relaunch replaces the process even when the bundle identifier stays the same. Neither
     /// the cached surface nor a pull already in flight can confirm the replacement is in front.
     pub async fn await_foreground_after_relaunch(
@@ -439,6 +542,9 @@ impl SessionApplicationContext {
     ) -> TrailResult<bool> {
         let clock = &self.0.clock;
         let deadline = clock.now().saturating_add(timeout_nanoseconds);
+        if relaunch && self.observed_relaunch(application_id, deadline).await {
+            return Ok(true);
+        }
         let mut needs_refresh = relaunch;
         let mut first_pull = true;
         loop {
@@ -753,6 +859,7 @@ impl SessionApplicationContext {
             if !state.stopped {
                 state.stopped = true;
                 state.health = ApplicationContextHealth::Stopped;
+                self.0.relaunch_changed.notify_one();
                 for drain in [&state.observer, &state.heartbeat].into_iter().flatten() {
                     drain.abort.abort();
                 }
@@ -966,6 +1073,7 @@ impl SessionApplicationContext {
         state.last_failure_code = Some(code);
         self.publish_snapshot(state);
         self.0.changed.notify_one();
+        self.0.relaunch_changed.notify_one();
     }
 
     fn apply(&self, candidate: ApplicationContextObservation, source: ObservationSource) {
@@ -976,6 +1084,10 @@ impl SessionApplicationContext {
                 self.publish_snapshot(&state);
                 return;
             }
+            if source == ObservationSource::Event {
+                self.follow_relaunch(&mut state, &candidate);
+            }
+            let Some(current) = &state.observation else { return };
             let repeated = candidate.revision() == current.revision()
                 || (candidate.generation == current.generation
                     && candidate.surface == current.surface
@@ -1014,6 +1126,13 @@ impl SessionApplicationContext {
         state.last_failure_code = None;
         self.publish_snapshot(&state);
         self.0.changed.notify_one();
+    }
+
+    fn follow_relaunch(&self, state: &mut State, observation: &ApplicationContextObservation) {
+        if let Some(relaunch) = &mut state.relaunch {
+            relaunch.observe(observation);
+            self.0.relaunch_changed.notify_one();
+        }
     }
 
     fn publish_snapshot(&self, state: &State) {
