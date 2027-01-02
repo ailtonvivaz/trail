@@ -18,6 +18,7 @@ use trail_logging::LogValue;
 
 use super::runtime::{class_implementation, implementation, keep};
 use crate::elements::{RequestBudget, TREE_LOG};
+use crate::turn::lend;
 
 /// How long one request waits for the guest's answer before it is answered empty.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -52,16 +53,23 @@ static CALLBACK_QUEUE: LazyLock<Queue> = LazyLock::new(|| {
     Queue(unsafe { dispatch_queue_create(c"app.vivaz.trail.accessibility.callback".as_ptr(), std::ptr::null()) })
 });
 
-/// Round trips to the guest so far, and the time spent waiting for their answers.
+/// Round trips to the guest for one token so far.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct RequestStatistics {
     pub count: usize,
+    /// The time spent waiting for their answers.
     pub waited: Duration,
+    /// The time spent, once an answer came, waiting for the translator.
+    pub in_line: Duration,
 }
 
 impl RequestStatistics {
     pub fn since(self, earlier: Self) -> Self {
-        Self { count: self.count - earlier.count, waited: self.waited.saturating_sub(earlier.waited) }
+        Self {
+            count: self.count - earlier.count,
+            waited: self.waited.saturating_sub(earlier.waited),
+            in_line: self.in_line.saturating_sub(earlier.in_line),
+        }
     }
 }
 
@@ -70,14 +78,15 @@ struct Registration {
     device: PlatformObject,
     client_type: Option<i64>,
     budget: RequestBudget,
+    statistics: Arc<Mutex<RequestStatistics>>,
     /// Set when the caller of the work this token serves gave up: a request waiting for the guest
-    /// stops waiting and is answered empty, so the translator lock it holds is released at once.
+    /// stops waiting and is answered empty, so the read ends and gives its turn back at once.
     cancelled: Arc<AtomicBool>,
 }
 
+#[derive(Default)]
 pub(crate) struct Ivars {
     registrations: Mutex<HashMap<String, Registration>>,
-    statistics: Arc<Mutex<RequestStatistics>>,
 }
 
 /// An answer on its way from the callback queue to the thread that waits for it.
@@ -128,7 +137,7 @@ impl Drop for TokenRegistration {
 
 impl TranslationDelegate {
     pub fn create() -> Retained<Self> {
-        let this = Self::alloc().set_ivars(Ivars { registrations: Mutex::default(), statistics: Arc::default() });
+        let this = Self::alloc().set_ivars(Ivars::default());
         // SAFETY: `NSObject`'s initializer.
         unsafe { msg_send![super(this), init] }
     }
@@ -152,6 +161,7 @@ impl TranslationDelegate {
             client_type,
             cancelled: cancelled.clone(),
             budget: RequestBudget::new(trail_base::ContinuousRuntimeClock::shared()),
+            statistics: Arc::default(),
         };
         this.registrations().insert(token.to_owned(), registration);
         TokenRegistration { delegate: this.clone(), token: token.to_owned() }
@@ -161,21 +171,22 @@ impl TranslationDelegate {
         self.registrations().get(token).map(|registration| registration.budget.clone())
     }
 
-    pub fn statistics(&self) -> RequestStatistics {
-        *self.ivars().statistics.lock().unwrap_or_else(PoisonError::into_inner)
+    pub fn statistics(&self, token: &str) -> RequestStatistics {
+        self.registrations().get(token).map_or_else(RequestStatistics::default, |registration| {
+            *registration.statistics.lock().unwrap_or_else(PoisonError::into_inner)
+        })
     }
 
     fn response_block(&self, token: &str) -> Option<Retained<AnyObject>> {
         // Released before the block runs: a request never holds a lock of the delegate.
         let registration = self.registrations().get(token).cloned();
-        let statistics = self.ivars().statistics.clone();
         let block: RcBlock<dyn Fn(*mut AnyObject) -> *mut AnyObject> =
             RcBlock::with_encoding::<_, _, _, ObjectToObjectBlock<AnyObject, AnyObject>>(
                 move |request: *mut AnyObject| -> *mut AnyObject {
                     // SAFETY: the translator passes a live request, or nil.
                     let request = unsafe { keep(request) };
                     let response = match (&registration, request) {
-                        (Some(registration), Some(request)) => send(registration, &request, &statistics),
+                        (Some(registration), Some(request)) => send(registration, &request),
                         _ => None,
                     };
                     Retained::autorelease_return(response.unwrap_or_else(empty_response))
@@ -187,12 +198,9 @@ impl TranslationDelegate {
     }
 }
 
-/// Sends one request to the simulator and waits for its answer.
-fn send(
-    registration: &Registration,
-    request: &NSObject,
-    statistics: &Mutex<RequestStatistics>,
-) -> Option<Retained<AnyObject>> {
+/// Sends one request to the simulator and waits for its answer, with the translator lent to the
+/// reads of other devices meanwhile.
+fn send(registration: &Registration, request: &NSObject) -> Option<Retained<AnyObject>> {
     if registration.cancelled.load(Ordering::Relaxed) || registration.budget.remaining(RESPONSE_TIMEOUT).is_zero() {
         return None;
     }
@@ -225,8 +233,12 @@ fn send(
         ) = transmute(imp);
         function(device, selector, request, CALLBACK_QUEUE.0, &completion);
     }
-    let answer = wait_for_answer(&receiver, RESPONSE_TIMEOUT, &registration.budget, &registration.cancelled);
-    let waited = started.elapsed();
+    let (answer, waited) = lend(|| {
+        let answer = wait_for_answer(&receiver, RESPONSE_TIMEOUT, &registration.budget, &registration.cancelled);
+        (answer, started.elapsed())
+    });
+    let in_line = started.elapsed().saturating_sub(waited);
+    registration.budget.extend(in_line);
     if waited >= SLOW_REQUEST {
         TREE_LOG.debug(
             "Slow accessibility request",
@@ -238,9 +250,10 @@ fn send(
             ],
         );
     }
-    let mut statistics = statistics.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut statistics = registration.statistics.lock().unwrap_or_else(PoisonError::into_inner);
     statistics.count += 1;
     statistics.waited += waited;
+    statistics.in_line += in_line;
     answer.map(|answer| answer.0)
 }
 
@@ -336,6 +349,18 @@ mod tests {
         assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &callback, &cancelled), None);
         drop(guard);
         assert_eq!(wait_for_answer(&receiver, RESPONSE_TIMEOUT, &callback, &cancelled), Some(7));
+    }
+
+    #[test]
+    fn the_time_in_line_for_the_translator_is_not_taken_from_the_guest() {
+        let clock = Arc::new(trail_base::testing::FakeRuntimeClock::new(9));
+        let budget = RequestBudget::new(clock.clone());
+        budget.extend(Duration::from_millis(30));
+        assert_eq!(budget.remaining(RESPONSE_TIMEOUT), RESPONSE_TIMEOUT);
+        let _guard = budget.limit(Duration::from_millis(100));
+        clock.advance_by(80_000_000);
+        budget.extend(Duration::from_millis(30));
+        assert_eq!(budget.remaining(RESPONSE_TIMEOUT), Duration::from_millis(50));
     }
 
     #[test]

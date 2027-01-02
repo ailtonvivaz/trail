@@ -5,7 +5,7 @@ use objc2::sel;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_tools::{AccessibilitySettingKey, AccessibilitySettingsCatalog};
 
-use crate::bridge::{IosSimulatorAccessibilityBridge, blocking, lock_host};
+use crate::bridge::{IosSimulatorAccessibilityBridge, blocking, booted_device, device_line};
 use crate::native::{SettingRefusal, integer_setting, set_boolean_setting, set_integer_setting};
 use crate::settings::IosSimulatorHostAccessibilitySettingsControlling;
 
@@ -56,8 +56,8 @@ impl IosSimulatorHostAccessibilitySettingsControlling for IosSimulatorAccessibil
         }
         let (resolver, udid) = (self.resolver.clone(), device_udid.to_owned());
         blocking(move |_| {
-            let mut host = lock_host();
-            let device = host.booted_device(&udid, &resolver)?;
+            let _turn = device_line(&udid).take();
+            let device = booted_device(&udid, &resolver)?;
             let selector = match key {
                 AccessibilitySettingKey::Appearance => sel!(currentUIInterfaceStyle),
                 AccessibilitySettingKey::TextSize => sel!(currentContentSizeCategory),
@@ -75,8 +75,8 @@ impl IosSimulatorHostAccessibilitySettingsControlling for IosSimulatorAccessibil
         }
         let (resolver, udid, value) = (self.resolver.clone(), device_udid.to_owned(), value.to_owned());
         blocking(move |_| {
-            let mut host = lock_host();
-            let device = host.booted_device(&udid, &resolver)?;
+            let _turn = device_line(&udid).take();
+            let device = booted_device(&udid, &resolver)?;
             let refused = match key {
                 AccessibilitySettingKey::Appearance => set_integer_setting(
                     &device,

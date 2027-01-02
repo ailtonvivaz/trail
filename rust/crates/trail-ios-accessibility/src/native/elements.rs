@@ -115,7 +115,7 @@ impl AccessibilityElements for BridgedElements<'_> {
     }
 
     fn request_count(&self) -> usize {
-        self.translator.delegate.statistics().count
+        self.translator.delegate.statistics(self.token).count
     }
 
     fn check_cancelled(&self) -> TrailResult<()> {

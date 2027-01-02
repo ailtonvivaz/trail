@@ -48,6 +48,14 @@ impl RequestBudget {
         OnDrop::new(move || deadline.store(previous, Ordering::Relaxed))
     }
 
+    /// Moves a deadline by time that was not the guest's.
+    pub fn extend(&self, duration: Duration) {
+        let end = self.deadline.load(Ordering::Relaxed);
+        if end != u64::MAX {
+            self.deadline.store(monotonic_deadline(duration, end), Ordering::Relaxed);
+        }
+    }
+
     pub fn remaining(&self, maximum: Duration) -> Duration {
         let end = self.deadline.load(Ordering::Relaxed);
         if end == u64::MAX {
