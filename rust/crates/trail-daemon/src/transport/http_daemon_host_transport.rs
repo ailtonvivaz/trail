@@ -347,6 +347,7 @@ pub(crate) async fn run_available_host_transport(options: DaemonHostTransportOpt
             web_mirror: None,
         });
         let listening_port = listener.local_addr().ok().map(|address| address.port());
+        let _own = listening_port.map(trail_host::OwnPort::hold);
         let (announced, accepting) = oneshot::channel();
         let mut server = OwnedTask::spawn(serve(listener, shared.clone(), accepting));
         let running = announce_listening(shared, listening_port, on_listening, control.clone(), logger);

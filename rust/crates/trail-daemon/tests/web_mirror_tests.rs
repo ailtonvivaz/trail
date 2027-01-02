@@ -81,6 +81,7 @@ async fn page() -> Page {
     let home = tempfile::tempdir().unwrap();
     let composition = support::bare_composition("web-mirror", home.path(), ContinuousRuntimeClock::shared()).await;
     let port = composition.application.web_mirror().set_enabled(true).await.unwrap().port;
+    assert!(trail_host::OwnPort::contains(port));
     Page { port, composition, home }
 }
 

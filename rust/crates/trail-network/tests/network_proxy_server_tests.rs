@@ -289,6 +289,7 @@ async fn start_probe_and_stop_are_idempotent() {
     let running = proxy.probe();
     assert!(running.running);
     assert_eq!(running.port, Some(first_endpoint.port));
+    assert!(trail_host::OwnPort::contains(first_endpoint.port));
 
     proxy.stop().await;
     proxy.stop().await;

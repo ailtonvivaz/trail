@@ -82,6 +82,13 @@ impl trail_tools::PcmSource for Instances {
     }
 }
 
+/// A local port that would let the app drive this computer's devices: every one Trail listens on, adb's
+/// server and the consoles, adb and gRPC ports of Android emulators.
+fn reserved(port: u16) -> bool {
+    let adb = std::env::var("ANDROID_ADB_SERVER_PORT").ok().and_then(|raw| raw.trim().parse().ok());
+    trail_host::OwnPort::contains(port) || adb == Some(port) || matches!(port, 5037 | 5554..=5683 | 8554)
+}
+
 impl Instances {
     pub fn new(engines: Vec<Arc<dyn InstanceEngine>>, clock: SharedClock) -> Arc<Self> {
         Self::with_sounds(engines, clock, Arc::new(trail_screen_recording::UnavailableScreenVideoSoundFiles))
@@ -257,6 +264,18 @@ impl Instances {
                 })
             })
             .transpose()?;
+        if let Some(port) = loopback_port
+            && reserved(port.get())
+        {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                format!(
+                    "Port {port} controls Trail, adb or an Android emulator on this computer. Use the port of your development server."
+                ),
+            )
+            .detail("reason", "instance_reserved_port")
+            .detail("port", port.to_string()));
+        }
         if metro && loopback_port.is_none() {
             return Err(TrailError::new(
                 TrailErrorCode::InvalidArgument,

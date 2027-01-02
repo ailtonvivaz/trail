@@ -20,6 +20,7 @@ mod host_facts;
 pub mod identity;
 pub mod lock;
 pub mod network_interfaces;
+mod own_ports;
 pub mod paths;
 pub mod process;
 pub mod secure_fs;
@@ -41,6 +42,7 @@ pub use host_facts::{
     computer_name, daemon_transport_available, has_gpu, local_host_name, operating_system_version_string,
 };
 pub use network_interfaces::{InterfaceIpv4Address, interface_index, interface_ipv4_addresses};
+pub use own_ports::OwnPort;
 pub use shutdown::{TerminationSignal, TerminationSignals};
 
 /// Error of a host operation, with the operation and path it concerned.

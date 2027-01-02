@@ -205,6 +205,7 @@ struct Attached {
 }
 
 struct Server {
+    _own: trail_host::OwnPort,
     stop: watch::Sender<bool>,
     accepting: OwnedTask<()>,
     connections_closed: mpsc::Receiver<()>,
@@ -305,7 +306,7 @@ impl WebMirrorListening for WebMirrorHostTransport {
         // The receiver is moved into the server below.
         let _ = announced.send(());
         let accepting = OwnedTask::spawn(serve(listener, shared, accepting));
-        *self.server() = Some(Server { stop, accepting, connections_closed });
+        *self.server() = Some(Server { _own: trail_host::OwnPort::hold(port), stop, accepting, connections_closed });
         LOG.info("The web mirror started", &[("port", LogValue::public(port))]);
         Ok(())
     }

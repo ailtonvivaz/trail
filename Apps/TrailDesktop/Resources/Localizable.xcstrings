@@ -18671,6 +18671,29 @@
         }
       }
     },
+    "error.instance_reserved_port" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This port belongs to Trail or to Android tools. Enter the port of your development server."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta porta é do Trail ou das ferramentas do Android. Informe a porta do seu servidor de desenvolvimento."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此端口由 Trail 或 Android 工具使用。请输入你的开发服务器的端口。"
+          }
+        }
+      }
+    },
     "error.instance_shake_focus" : {
       "extractionState" : "manual",
       "localizations" : {

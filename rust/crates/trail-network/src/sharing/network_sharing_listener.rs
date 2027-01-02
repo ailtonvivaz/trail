@@ -161,7 +161,12 @@ impl NetworkSharingListener {
             let fields = [("address", LogValue::private(&address.address)), ("port", LogValue::public(port))];
             match bind(&address.address, port) {
                 Ok(listener) => {
-                    let server = tokio::spawn(self.accept(listener, address.clone(), running.service.clone()));
+                    let own = trail_host::OwnPort::hold(port);
+                    let accepting = self.accept(listener, address.clone(), running.service.clone());
+                    let server = tokio::spawn(async move {
+                        let _own = own;
+                        accepting.await;
+                    });
                     state.servers.insert(address.clone(), server);
                     LOG.info("Network sharing listens on an address", &fields);
                 }

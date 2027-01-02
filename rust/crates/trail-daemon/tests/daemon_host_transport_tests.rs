@@ -79,6 +79,7 @@ async fn start_with(
     };
     let task = tokio::spawn(DaemonHostTransport::run(options));
     let port = tokio::time::timeout(Duration::from_secs(10), port).await.unwrap().unwrap();
+    assert!(trail_host::OwnPort::contains(port));
     RunningDaemon { port, token: token.raw_value().to_owned(), composition, task, stopped, _home: home }
 }
 

@@ -195,7 +195,13 @@ async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
         let error = registry.open_with_port(build(), Some(value)).await.unwrap_err();
         assert_eq!(error.code, TrailErrorCode::InvalidArgument);
     }
+    let own = trail_host::OwnPort::hold(4998);
+    for port in [4998, 5037, 5554, 5555, 5682, 8554] {
+        let error = registry.open_with_port(build(), Some(port)).await.unwrap_err();
+        assert_eq!(error.detail_value("reason"), Some("instance_reserved_port"), "{port}");
+    }
     assert!(engine.live.lock().unwrap().is_empty());
+    drop(own);
     let apk = Arc::new(Adapter(engine.clone(), DeviceNamespace::AndroidInstance));
     let android = Instances::new(vec![apk], Arc::new(FakeRuntimeClock::new(1)));
     let missing_port =
@@ -218,6 +224,8 @@ async fn loopback_access_is_an_explicit_per_launch_option_for_both_engines() {
     assert_eq!(selected.loopback_port.unwrap().get(), 65535);
     assert_eq!(another.loopback_port, None);
     assert!(registry.list().contains(&selected));
+    let freed = registry.open_with_port(build(), Some(4998)).await.unwrap();
+    assert_eq!(freed.loopback_port.unwrap().get(), 4998);
     registry.shutdown().await.unwrap();
 }
 

@@ -115,6 +115,7 @@ impl NetworkProxyServerConfiguration {
 
 struct Running {
     endpoint: NetworkProxyServerEndpoint,
+    _own: trail_host::OwnPort,
     stop: oneshot::Sender<()>,
     listener: tokio::task::JoinHandle<()>,
     event_pump: Arc<NetworkProxyEventPump>,
@@ -208,7 +209,13 @@ impl NetworkProxyServer {
         });
         let (stop, stopped) = oneshot::channel();
         let listener = tokio::spawn(accept(listener, context, self.open_connections.clone(), stopped));
-        *lock(&self.running) = Some(Running { endpoint: endpoint.clone(), stop, listener, event_pump });
+        *lock(&self.running) = Some(Running {
+            endpoint: endpoint.clone(),
+            _own: trail_host::OwnPort::hold(port),
+            stop,
+            listener,
+            event_pump,
+        });
         Ok(endpoint)
     }
 
