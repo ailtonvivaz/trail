@@ -17,7 +17,7 @@ use trail_instance::{disconnected, invalid_reply, unavailable};
 const MAX_LINE: usize = 4 * 1024 * 1024 + 1024;
 const MAX_IMAGE: usize = 16 * 1024 * 1024;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(9);
-pub(crate) const VERSION: &str = "0.1.0";
+pub(crate) const VERSION: &str = "0.1.1";
 
 pub(crate) fn hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -52,7 +52,7 @@ pub(crate) struct Engine {
 
 fn installation_error() -> TrailError {
     TrailError::new(TrailErrorCode::CapabilityUnavailable,
-        "Configure TRAIL_APPSIM with the absolute path to a trusted appsim executable and TRAIL_APPSIM_SHA256 with the package manifest digest. Restart the daemon.")
+        "On Apple silicon, install app-instance using platform setup. For an external package, set TRAIL_APPSIM to the absolute path of a trusted appsim executable and TRAIL_APPSIM_SHA256 to the package manifest digest. Restart the daemon.")
         .detail("reason","ios_instance_engine_unavailable")
 }
 
@@ -62,7 +62,7 @@ impl Engine {
         tokio::task::spawn_blocking(move || engine.verify_package()).await.map_err(|_| installation_error())?
     }
 
-    fn verify_package(&self) -> TrailResult<()> {
+    pub fn verify_package(&self) -> TrailResult<()> {
         if !self.binary.is_absolute() || !hex(&self.manifest, 64) {
             return Err(installation_error());
         }
