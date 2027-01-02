@@ -325,14 +325,20 @@ fn a_screen_drawn_over_the_app_is_told_by_its_size_from_what_lets_the_touch_thro
     assert!(!under(&tab, &unnamed(rect(8.0, 415.0, 384.0, 385.0))));
     assert!(!under(&tab, &unnamed(rect(0.0, 116.0, 400.0, 2_583.0))));
     assert!(!under(&tab, &unnamed(rect(0.0, -500.0, 400.0, 2_583.0))));
-    // What holds every element of the app.
-    for role in [PerceptionRole::Application, PerceptionRole::Window] {
-        assert!(!under(&tab, &signature(role, "AXApplication", None, None, viewport)));
-    }
     // The element itself, the text it draws, and the screen it is in, known by its name.
     assert!(!under(&tab, &ElementSignature::from(&s.elements[2])));
     assert!(!under(&tab, &signature(Text, "AXStaticText", None, Some("Fixtures"), rect(210.0, 760.0, 60.0, 16.0))));
     assert!(!under(&tab, &ElementSignature::from(&s.elements[1])));
+    // What the routing of iOS 27.3 answers for a free button drawn by SwiftUI over a full-screen map,
+    // photo and accessible view, and the application, which holds every element.
+    for (role, platform_role, identifier, label) in [
+        (PerceptionRole::Image, "AXImage", None, None),
+        (PerceptionRole::Image, "AXImage", Some("photo"), Some("Photo")),
+        (Other, "AXGenericElement", None, Some("Background")),
+        (PerceptionRole::Application, "AXApplication", None, None),
+    ] {
+        assert!(!under(&tab, &signature(role, platform_role, identifier, label, viewport)), "{platform_role}");
+    }
     // A target as large as the screen cannot be told from a cover.
     let canvas = resolved(&by_id("canvas"), &s).grounding;
     assert!(!under(&canvas, &unnamed(viewport)));

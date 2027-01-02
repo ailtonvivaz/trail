@@ -124,14 +124,6 @@ impl GroundedElement {
                 >= 0.5
     }
 
-    /// Whether `occupant` is one of the containers the element is in, known by a name of its own:
-    /// boxes without one look alike, whatever they are.
-    pub(crate) fn has_named_ancestor(&self, occupant: &ElementSignature) -> bool {
-        let is_named =
-            named(occupant.accessibility_identifier.as_deref()).or(named(occupant.label.as_deref())).is_some();
-        is_named && self.ancestors.iter().any(|ancestor| Self::same_identity(ancestor, occupant))
-    }
-
     /// Whether `part` lies wholly inside the element.
     pub fn holds(&self, part: &ScreenRect) -> bool {
         contains_rect(&self.signature.frame_in_screen_points, part)

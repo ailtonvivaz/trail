@@ -31,9 +31,14 @@ pub(super) fn missing_hit_coverage(grounding: &GroundedElement) -> ElementCovera
 }
 
 /// Whether a touch on the element would land on a screen drawn over the app. Accessibility does not
-/// see such a screen and answers the element under it, or nothing.
+/// see such a screen and answers the element under it, or nothing. UIKit answers a plain view as an
+/// `AXGroup`; a view that is an accessibility element, named or not, has another role.
 fn is_under_screen(grounding: &GroundedElement, occupants: &IosPointOccupants, geometry: &ScreenGeometry) -> bool {
-    let recipient = occupants.touch_recipient.as_ref().and_then(IosAccessibilityElementTargeting::signature);
+    let recipient = occupants
+        .touch_recipient
+        .as_ref()
+        .filter(|recipient| recipient.role.as_deref() == Some("AXGroup"))
+        .and_then(IosAccessibilityElementTargeting::signature);
     let (Some(recipient), Some(touch)) = (recipient, TapHitTest::touch_point(grounding)) else { return false };
     TapHitTest::is_under_screen(grounding, &recipient, touch, &geometry.viewport_in_screen_points)
 }
@@ -378,4 +383,53 @@ fn nowhere_to_tap(grounding: &GroundedElement, geometry: &ScreenGeometry, action
         Some(action_id),
         Vec::new(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_runtime::{ElementSignature, ScreenPoint, ScreenRect};
+
+    use super::*;
+
+    #[test]
+    fn only_a_plain_view_as_large_as_the_screen_is_a_screen_over_the_element() {
+        let viewport = ScreenRect::new(0.0, 0.0, 402.0, 874.0).unwrap();
+        let geometry = ScreenGeometry::new(viewport, None, 3.0, None, None, None).unwrap();
+        let grounding = GroundedElement {
+            element_id: "target".to_owned(),
+            signature: ElementSignature {
+                role: PerceptionRole::Button,
+                platform_role: "AXButton".to_owned(),
+                accessibility_identifier: Some("target".to_owned()),
+                label: Some("Target".to_owned()),
+                value: None,
+                frame_in_screen_points: ScreenRect::new(101.0, 412.0, 200.0, 50.0).unwrap(),
+            },
+            activation_point_in_screen_points: Some(ScreenPoint::new(201.0, 437.0).unwrap()),
+            enabled: true,
+            focused: None,
+            placeholder: None,
+            descendants: Vec::new(),
+            ancestors: Vec::new(),
+            keyboard_shown: None,
+            accessibility_hint: None,
+        };
+        let under = |role: &str, label: Option<&str>| {
+            let touch_recipient = Some(IosAccessibilityCandidate {
+                role: Some(role.to_owned()),
+                label: label.map(str::to_owned),
+                frame_in_screen_points: Some(viewport),
+                ..IosAccessibilityCandidate::default()
+            });
+            is_under_screen(&grounding, &IosPointOccupants { element: None, touch_recipient }, &geometry)
+        };
+        // The launch screen and the transition panel, as iOS 27.3 answers them.
+        assert!(under("AXGroup", None));
+        // A free button over a full-screen map, photo and accessible view, named or not.
+        assert!(!under("AXImage", None));
+        assert!(!under("AXImage", Some("Photo")));
+        assert!(!under("AXGenericElement", Some("Background")));
+        assert!(!under("AXGenericElement", None));
+        assert!(!is_under_screen(&grounding, &IosPointOccupants::default(), &geometry));
+    }
 }
