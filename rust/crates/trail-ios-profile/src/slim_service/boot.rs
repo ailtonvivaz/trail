@@ -47,17 +47,12 @@ impl SimulatorSlimService {
             inner.record(udid, SimulatorProfileState::new(SimulatorProfileCondition::Stock));
             return None;
         };
-        let measured = |condition| SimulatorProfileState {
-            catalog_version: catalog.version,
-            runtime_build: runtime.build.clone(),
-            ..SimulatorProfileState::new(condition)
-        };
         if !catalog.supports_runtime_build(&runtime.build) {
             LOG.notice(
                 "Simulator runtime is outside the validated catalog; booting stock",
                 &[("runtimeBuild", LogValue::private(&runtime.build)), ("udid", LogValue::id(udid))],
             );
-            inner.record(udid, measured(SimulatorProfileCondition::UnsupportedRuntime));
+            inner.record(udid, catalog.untouched(&runtime.build, SimulatorProfileCondition::UnsupportedRuntime));
             return None;
         }
 
@@ -75,7 +70,7 @@ impl SimulatorSlimService {
             }),
             Ok(Prepared::NothingToDisable) => None,
             Ok(Prepared::ForeignOverrides) => {
-                inner.record(udid, measured(SimulatorProfileCondition::ForeignOverrides));
+                inner.record(udid, catalog.untouched(&runtime.build, SimulatorProfileCondition::ForeignOverrides));
                 None
             }
             Err(error) => {

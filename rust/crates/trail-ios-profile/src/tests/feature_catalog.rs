@@ -41,6 +41,7 @@ fn the_shipped_catalog_loads() {
     assert!(!catalog.features.is_empty());
     assert!(catalog.supports_runtime_build("24B114"));
     assert!(catalog.supports_runtime_build("24B91014"));
+    assert!(catalog.supports_runtime_build("24C64"));
     assert!(!catalog.supports_runtime_build("24C1"));
 }
 

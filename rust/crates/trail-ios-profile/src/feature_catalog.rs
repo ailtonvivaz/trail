@@ -2,7 +2,9 @@ use std::collections::{BTreeSet, HashMap};
 
 use serde::Deserialize;
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
-use trail_device::{SimulatorFeature, SimulatorFeatureId, SimulatorProfileSettings};
+use trail_device::{
+    SimulatorFeature, SimulatorFeatureId, SimulatorProfileCondition, SimulatorProfileSettings, SimulatorProfileState,
+};
 
 /// What the person asked for: every feature off, except the ones they turned on.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
@@ -143,6 +145,15 @@ impl SimulatorFeatureCatalog {
 
     pub fn supports_runtime_build(&self, build: &str) -> bool {
         self.validated_runtime_builds.contains(build)
+    }
+
+    /// The state of a device on `build` that Trail leaves as it is, and why.
+    pub(crate) fn untouched(&self, build: &str, condition: SimulatorProfileCondition) -> SimulatorProfileState {
+        SimulatorProfileState {
+            catalog_version: self.version,
+            runtime_build: build.to_owned(),
+            ..SimulatorProfileState::new(condition)
+        }
     }
 
     /// A label Trail must never write into the override store, whatever a profile says.
