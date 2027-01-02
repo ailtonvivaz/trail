@@ -29,7 +29,8 @@ use trail_ios_simulator::{IosSimulatorAdapter, IosSimulatorAdapterParts};
 use trail_ios_simulator_tools::IosSimulatorToolsProvider;
 use trail_ios_stream::SystemAudioTapProbe;
 use trail_ios_toolchain::{
-    IosSimulatorConfiguration, IosSimulatorToolchainResolver, SharedCommandExecutor, SubprocessCommandExecutor,
+    CoreSimulatorGuestPrograms, IosSimulatorConfiguration, IosSimulatorToolchainResolver, SharedCommandExecutor,
+    SimulatorGuestProgramExecutor, SubprocessCommandExecutor,
 };
 use trail_logging::{Area, LogValue, Logger};
 use trail_tools::{
@@ -56,7 +57,9 @@ impl IosPlatform {
         let data_directory = &configuration.data_directory;
         let cache = TrailPaths::new(data_directory).cache();
         let simulators = IosSimulatorConfiguration::new(data_directory);
-        let executor: SharedCommandExecutor = Arc::new(SubprocessCommandExecutor);
+        let guest_programs = CoreSimulatorGuestPrograms::new(IosSimulatorToolchainResolver::default());
+        let executor: SharedCommandExecutor =
+            Arc::new(SimulatorGuestProgramExecutor::new(Arc::new(guest_programs), Arc::new(SubprocessCommandExecutor)));
         // One owner for the Simulator profile; the environment only seeds a Trail that has never
         // been told anything.
         let profile_store = Arc::new(DaemonSimulatorProfileStore::with(

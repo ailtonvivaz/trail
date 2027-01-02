@@ -7,6 +7,7 @@ use futures_util::stream::{self, StreamExt};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_ios_toolchain::{
     LOG, SharedCommandExecutor, SimulatorCommand, SimulatorCommandResult, SimulatorCommandTermination,
+    SimulatorGuestProgram,
 };
 use trail_logging::LogValue;
 
@@ -37,12 +38,11 @@ impl SimulatorLaunchdOutcome {
 
 /// `launchctl` inside one booted Simulator, the only way to change a running `launchd_sim`.
 ///
-/// Every call crosses the host to guest bridge through `simctl spawn`, so the shape of a batch
-/// matters more than what it does. Only `bootstrap` batches: it takes a domain and a list of job
-/// paths, and loads them all in one crossing (measured: 3 jobs in 0.34 s). `bootout` and `enable`
-/// take a single service target (given several, `launchctl` applies the first and returns success
-/// for the lot), so those run one call per label in a bounded pool (measured: 126 labels booted
-/// out in 10.0 s with eight in flight).
+/// Every call starts a program inside the Simulator, so the shape of a batch matters more than what
+/// it does. Only `bootstrap` batches: it takes a domain and a list of job paths, and loads them all
+/// in one program. `bootout` and `enable` take a single service target (given several, `launchctl`
+/// applies the first and returns success for the lot), so those run one program per label in a
+/// bounded pool.
 #[derive(Clone)]
 pub struct SimulatorLaunchdControl {
     pub udid: String,
@@ -88,7 +88,7 @@ impl SimulatorLaunchdControl {
 
     /// Labels the guest's `launchd_sim` reports as disabled, from its override store in memory.
     pub async fn disabled_labels(&self) -> TrailResult<BTreeSet<String>> {
-        let output = self.query(&["launchctl", "print-disabled", "system"], "launchctl print-disabled system").await?;
+        let output = self.query(&["print-disabled", "system"], "launchctl print-disabled system").await?;
         Ok(Self::parse_disabled(&output))
     }
 
@@ -157,9 +157,9 @@ impl SimulatorLaunchdControl {
             return SimulatorLaunchdOutcome::default();
         }
         let started = Instant::now();
-        let mut arguments = vec!["launchctl", "bootstrap", "system"];
+        let mut arguments = vec!["bootstrap", "system"];
         arguments.extend(jobs.iter().map(|job| job.plist_path.as_str()));
-        let stderr = match self.spawn(&arguments).await {
+        let stderr = match self.launchctl(&arguments).await {
             Ok(batch) if batch.termination.succeeded() => {
                 let mut succeeded: Vec<String> = jobs.iter().map(|job| job.label.clone()).collect();
                 succeeded.sort();
@@ -184,9 +184,8 @@ impl SimulatorLaunchdControl {
             &[("udid", LogValue::id(&self.udid)), ("stderr", LogValue::private(stderr))],
         );
 
-        let calls = jobs
-            .iter()
-            .map(|job| (job.label.clone(), self.spawn(&["launchctl", "bootstrap", "system", &job.plist_path])));
+        let calls =
+            jobs.iter().map(|job| (job.label.clone(), self.launchctl(&["bootstrap", "system", &job.plist_path])));
         let mut outcome = self.pool(calls.collect()).await;
         outcome.elapsed = started.elapsed();
         outcome.guest_call_count += 1;
@@ -209,8 +208,7 @@ impl SimulatorLaunchdControl {
             return SimulatorLaunchdOutcome::default();
         }
         let started = Instant::now();
-        let calls =
-            labels.iter().map(|label| (label.clone(), self.spawn(&["launchctl", verb, &format!("system/{label}")])));
+        let calls = labels.iter().map(|label| (label.clone(), self.launchctl(&[verb, &format!("system/{label}")])));
         let mut outcome = self.pool(calls.collect()).await;
         outcome.elapsed = started.elapsed();
         outcome
@@ -237,22 +235,27 @@ impl SimulatorLaunchdControl {
         outcome
     }
 
-    fn spawn(&self, arguments: &[&str]) -> impl Future<Output = TrailResult<SimulatorCommandResult>> + Send + use<> {
+    fn launchctl(
+        &self,
+        arguments: &[&str],
+    ) -> impl Future<Output = TrailResult<SimulatorCommandResult>> + Send + use<> {
         let executor = Arc::clone(&self.command_executor);
-        let command = SimulatorCommand::new(
-            self.xcrun_path.clone(),
-            ["simctl", "spawn", self.udid.as_str()].iter().chain(arguments).copied(),
-        );
+        let program = SimulatorGuestProgram {
+            udid: self.udid.clone(),
+            name: "launchctl".to_owned(),
+            arguments: arguments.iter().copied().map(str::to_owned).collect(),
+        };
+        let command = SimulatorCommand::in_guest(self.xcrun_path.clone(), program);
         let timeout = self.call_timeout;
         async move { executor.run(command, timeout).await }
     }
 
     async fn list(&self) -> TrailResult<String> {
-        self.query(&["launchctl", "list"], "launchctl list").await
+        self.query(&["list"], "launchctl list").await
     }
 
     async fn query(&self, arguments: &[&str], name: &str) -> TrailResult<String> {
-        let result = self.spawn(arguments).await?;
+        let result = self.launchctl(arguments).await?;
         if result.termination.succeeded() {
             return Ok(result.standard_output);
         }

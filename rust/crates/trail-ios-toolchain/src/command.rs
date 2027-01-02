@@ -9,10 +9,22 @@ use crate::tail_lines::{BoundedTailLineCollector, BoundedUtf8Collector};
 
 pub const DEFAULT_OUTPUT_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 
+/// A program of a simulator's own system, such as its `launchctl`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SimulatorGuestProgram {
+    pub udid: String,
+    /// By name alone: the simulator finds it in its own folders.
+    pub name: String,
+    pub arguments: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SimulatorCommand {
     pub executable: String,
     pub arguments: Vec<String>,
+    /// What the command line runs inside a simulator, for an executor that reaches it without
+    /// `simctl`. Any other executor runs the line.
+    pub guest_program: Option<SimulatorGuestProgram>,
     /// Set on top of the environment of this process.
     pub environment: BTreeMap<String, String>,
     pub standard_input: Option<Vec<u8>>,
@@ -27,10 +39,19 @@ impl SimulatorCommand {
         Self {
             executable: executable.into(),
             arguments: arguments.into_iter().map(Into::into).collect(),
+            guest_program: None,
             environment: BTreeMap::new(),
             standard_input: None,
             output_limit_bytes: DEFAULT_OUTPUT_LIMIT_BYTES,
         }
+    }
+
+    /// Runs a program inside a booted simulator. The command line is its `simctl spawn`.
+    pub fn in_guest(xcrun: impl Into<String>, program: SimulatorGuestProgram) -> Self {
+        let line = ["simctl", "spawn", &program.udid, &program.name].map(str::to_owned);
+        let mut command = Self::new(xcrun, line.into_iter().chain(program.arguments.iter().cloned()));
+        command.guest_program = Some(program);
+        command
     }
 
     #[must_use]

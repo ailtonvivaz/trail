@@ -6,6 +6,8 @@ mod block_signature;
 #[cfg(target_os = "macos")]
 mod core_simulator;
 #[cfg(target_os = "macos")]
+mod guest_process;
+#[cfg(target_os = "macos")]
 mod library;
 #[cfg(target_os = "macos")]
 mod object;
@@ -16,6 +18,8 @@ mod processes;
 pub use block_signature::*;
 #[cfg(target_os = "macos")]
 pub use core_simulator::*;
+#[cfg(target_os = "macos")]
+pub use guest_process::*;
 #[cfg(target_os = "macos")]
 pub use library::*;
 #[cfg(target_os = "macos")]
