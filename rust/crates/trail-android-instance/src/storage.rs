@@ -16,7 +16,7 @@ use trail_logging::LogValue;
 
 use crate::LOG;
 
-pub(crate) const VERSION: &str = "0.105.0";
+pub(crate) const VERSION: &str = "0.112.0";
 
 #[derive(Clone)]
 pub(crate) struct Package {
@@ -86,8 +86,8 @@ impl Package {
     pub(crate) fn pinned(binary: PathBuf) -> Self {
         Self {
             binary,
-            launcher: "06a8e0e53c4e5008a62a1353f4d2a1a707e029722479e29438091b05dad093be".into(),
-            jar: "6a407d6ae6968a01a63db4971074b6c852ad32a1002b79963d4e9a3324aa2db4".into(),
+            launcher: "f06babf4908dfa12fc039b976e05c92eae08adbd9d14ecf8c3eb4f372fe8e4a7".into(),
+            jar: "94426d34c2a214d09b06302d1bc586a17a86c7c62cec3e405e25d1e9217ea2a4".into(),
         }
     }
 
