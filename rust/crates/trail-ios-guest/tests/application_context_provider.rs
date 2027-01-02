@@ -5,10 +5,11 @@ use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use chrono::{Local, NaiveDateTime, TimeZone as _};
-use trail_base::{Buffering, TrailResult, event_stream};
+use trail_base::{Buffering, TrailErrorCode, TrailResult, event_stream, throwing_event_stream};
 use trail_ios_guest::{
     FrontBoardEvent, FrontBoardForegroundProcess, FrontBoardLineParser, FrontBoardRunningApplications,
-    IosSimulatorApplicationContextOptions, IosSimulatorApplicationContextProvider, IosSimulatorProcessIdentity,
+    IosSimulatorApplicationContextOptions, IosSimulatorApplicationContextProvider, IosSimulatorLogStream,
+    IosSimulatorLogStreamLaunching, IosSimulatorProcessIdentity,
 };
 use trail_ios_toolchain::{
     SimulatorCommand, SimulatorCommandExecuting, SimulatorCommandResult, SimulatorCommandTermination,
@@ -303,6 +304,38 @@ async fn reconcile_seeds_the_live_stack_with_apps_opened_before() {
         surfaces.push(observation.unwrap().surface);
     }
     assert_eq!(surfaces, [app(prompt), app(sample)]);
+}
+
+/// A `log stream` that prints these lines and goes on running.
+struct PrintedLines(Vec<String>);
+
+impl IosSimulatorLogStreamLaunching for PrintedLines {
+    fn launch(&self, _: SimulatorCommand) -> IosSimulatorLogStream {
+        let (sender, lines) = throwing_event_stream(Buffering::Unbounded);
+        for line in &self.0 {
+            sender.send(line.clone());
+        }
+        IosSimulatorLogStream::new(lines, move || sender.finish())
+    }
+}
+
+#[tokio::test]
+async fn an_observation_that_lost_lines_ends_so_the_history_is_read() {
+    let options = IosSimulatorApplicationContextOptions {
+        log_streams: Arc::new(PrintedLines(vec![
+            visibility("com.example.app", 934, "Foreground"),
+            "=== Messages dropped during live streaming (use `log show` to see what they were)".to_owned(),
+            visibility("com.apple.Preferences", 935, "Foreground"),
+        ])),
+        ..Default::default()
+    };
+    let provider = IosSimulatorApplicationContextProvider::new("sim", options);
+    let mut stream = provider.observe().unwrap();
+
+    assert_eq!(stream.next().await.unwrap().unwrap().surface, app("com.example.app"));
+    let error = stream.next().await.unwrap().unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::HostTransportUnavailable);
+    assert!(stream.next().await.is_none());
 }
 
 fn date(text: &str) -> SystemTime {

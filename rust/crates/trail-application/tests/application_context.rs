@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use trail_application::{
-    ApplicationContextConnection, ApplicationContextHealth, ApplicationContextObservationStream,
-    SessionApplicationContext,
+    ApplicationContextConnection, ApplicationContextHealth, ApplicationContextHeartbeat,
+    ApplicationContextObservationStream, SessionApplicationContext,
 };
 use trail_base::testing::FakeRuntimeClock;
 use trail_base::{
@@ -26,6 +26,7 @@ struct Script {
     observer_requests: usize,
     /// The observations in order; with none left the platform does not open one.
     streams: VecDeque<ApplicationContextObservationStream>,
+    heartbeat: Option<ApplicationContextHeartbeat>,
 }
 
 struct TestConnection {
@@ -112,6 +113,10 @@ impl ApplicationContextConnection for TestConnection {
         let index = script.pulls_read.min(script.pulls.len() - 1);
         script.pulls_read += 1;
         Ok(script.pulls[index].clone())
+    }
+
+    fn application_context_heartbeat(&self) -> ApplicationContextHeartbeat {
+        self.script.lock().unwrap().heartbeat.unwrap_or(ApplicationContextHeartbeat::EveryInterval)
     }
 }
 
@@ -247,6 +252,66 @@ async fn the_heartbeat_reconciles_and_reordered_observations_are_ignored() {
     f.clock.advance_to_sleep_until(100).await;
     wait_for_observation(&f.context, "app.heartbeat", 6).await;
     assert_eq!(f.context.snapshot().metrics.pull_count, 2);
+    f.context.stop().await;
+}
+
+/// A context read rarely while quiet, started, with its reads after the first at `delays` apart
+/// already done; and the time it is by then.
+async fn quieted(delays: &[u64]) -> (Fixture, u64) {
+    let f = fixture(observation("app.first", 1, 1), 100, 20, 100);
+    f.connection.script.lock().unwrap().heartbeat = Some(ApplicationContextHeartbeat::RarerWhenQuiet);
+    f.context.start().await.unwrap();
+    let mut now = 0;
+    for (read, delay) in (2..).zip(delays) {
+        now += delay;
+        f.clock.advance_to_sleep_until(now).await;
+        until(|| f.connection.pull_count() == read).await;
+    }
+    (f, now)
+}
+
+#[tokio::test]
+async fn a_quiet_context_is_read_less_and_less_often_and_a_change_brings_the_read_back() {
+    let (f, now) = quieted(&[100, 200, 400, 800, 1_200, 1_200]).await;
+
+    // One read follows a run of changes, an interval after the first of them.
+    f.connection.emit(observation("app.second", 1, 2));
+    wait_for_observation(&f.context, "app.second", 2).await;
+    f.clock.wait_for_sleep_until(now + 100).await;
+    f.clock.advance_by(60);
+    f.connection.emit(observation("app.third", 1, 3));
+    wait_for_observation(&f.context, "app.third", 3).await;
+    f.clock.advance_to_sleep_until(now + 100).await;
+    until(|| f.connection.pull_count() == 8).await;
+
+    f.clock.wait_for_sleep_until(now + 300).await;
+    f.context.stop().await;
+}
+
+#[tokio::test]
+async fn a_lost_observation_is_recovered_within_an_interval_however_rare_the_reads_were() {
+    let (f, now) = quieted(&[100, 200, 400]).await;
+    f.connection.events.send(Err(link_lost()));
+    until(|| f.context.snapshot().health == ApplicationContextHealth::PullOnly).await;
+
+    f.clock.advance_to_sleep_until(now + 100).await;
+    until(|| f.context.snapshot().health == ApplicationContextHealth::Healthy).await;
+
+    // Nothing observes until it is opened again: a read every interval.
+    f.clock.advance_to_sleep_until(now + 200).await;
+    until(|| f.connection.pull_count() == 6).await;
+    f.context.stop().await;
+}
+
+#[tokio::test]
+async fn a_relaunch_no_read_confirmed_is_read_within_an_interval_however_rare_the_reads_were() {
+    let (f, now) = quieted(&[100, 200, 400]).await;
+
+    assert!(!f.context.await_foreground_after_relaunch("app.first", 0).await.unwrap());
+    assert_eq!(f.context.snapshot().health, ApplicationContextHealth::PullOnly);
+
+    f.clock.advance_to_sleep_until(now + 100).await;
+    until(|| f.context.snapshot().health == ApplicationContextHealth::Healthy).await;
     f.context.stop().await;
 }
 

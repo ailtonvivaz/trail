@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use trail_application::{
-    ApplicationConnection, ApplicationContextConnection, ApplicationContextObservationStream, ApplicationDetails,
-    ApplicationIcon, ApplicationLaunchOptions, InstalledApplication,
+    ApplicationConnection, ApplicationContextConnection, ApplicationContextHeartbeat,
+    ApplicationContextObservationStream, ApplicationDetails, ApplicationIcon, ApplicationLaunchOptions,
+    InstalledApplication,
 };
 use trail_base::{Capabilities, CapabilityRequest, EventStream, TrailResult};
 use trail_device::{
@@ -296,6 +297,12 @@ impl ApplicationContextConnection for IosSimulatorSessionConnection {
 
     async fn reconcile_application_context(&self) -> TrailResult<ApplicationContextObservation> {
         self.application_context_provider.reconcile().await
+    }
+
+    /// Both come from FrontBoard's log: followed live, and read back with a `log show` in the guest
+    /// that takes over a second of processor.
+    fn application_context_heartbeat(&self) -> ApplicationContextHeartbeat {
+        ApplicationContextHeartbeat::RarerWhenQuiet
     }
 }
 

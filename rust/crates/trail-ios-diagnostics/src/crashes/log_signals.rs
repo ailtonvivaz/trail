@@ -11,7 +11,6 @@ use trail_ios_toolchain::SimulatorCommand;
 use trail_logging::LogValue;
 
 use super::LOG;
-use super::crash_watcher::UserProcesses;
 use crate::{IosSimulatorLogFollowing, IosSimulatorLogSourceEvent};
 
 const FIRST_REOPEN_DELAY: Duration = Duration::from_secs(1);
@@ -21,7 +20,7 @@ pub(super) struct LogSignals {
     pub(super) follower: Arc<dyn IosSimulatorLogFollowing>,
     pub(super) command: SimulatorCommand,
     pub(super) maximum_line_bytes: usize,
-    pub(super) processes: Arc<UserProcesses>,
+    pub(super) udid: String,
     pub(super) output: EventSender<TrailResult<CrashEvidence>>,
 }
 
@@ -45,7 +44,7 @@ impl LogSignals {
                         () = stop.cancelled() => Ok(()),
                         ended = async {
                             while let Some(event) = source.events.next().await {
-                                self.read(event?).await;
+                                self.read(event?);
                             }
                             TrailResult::Ok(())
                         } => ended,
@@ -58,7 +57,7 @@ impl LogSignals {
             if let Err(error) = ended {
                 LOG.debug(
                     "Crash log stream ended; reopening",
-                    &[("device", LogValue::id(self.processes.udid())), ("cause", LogValue::error(&error))],
+                    &[("device", LogValue::id(&self.udid)), ("cause", LogValue::error(&error))],
                 );
             }
             tokio::select! {
@@ -69,23 +68,15 @@ impl LogSignals {
         }
     }
 
-    async fn read(&self, event: IosSimulatorLogSourceEvent) {
+    fn read(&self, event: IosSimulatorLogSourceEvent) {
         let IosSimulatorLogSourceEvent::Line(raw) = event else { return };
         let IosLogFollowLine::Entry(entry) =
             IosLogBackfillParser::new().parse_follow_line(&raw, self.maximum_line_bytes)
         else {
             return;
         };
-        let Some(signal) = CrashLogSignalReader::new().signal(&entry, SystemTime::now()) else { return };
-        if let Some(pid) = signal.pid
-            && !self.processes.is_user_application(pid).await
-        {
-            LOG.debug(
-                "Crash log line of a system process ignored",
-                &[("device", LogValue::id(self.processes.udid())), ("pid", LogValue::public(pid))],
-            );
-            return;
+        if let Some(signal) = CrashLogSignalReader::new().signal(&entry, SystemTime::now()) {
+            self.output.send(Ok(CrashEvidence::LogSignal(signal)));
         }
-        self.output.send(Ok(CrashEvidence::LogSignal(signal)));
     }
 }

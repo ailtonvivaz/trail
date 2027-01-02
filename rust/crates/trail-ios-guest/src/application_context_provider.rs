@@ -24,6 +24,8 @@ use crate::process_identity::IosSimulatorProcessIdentity;
 const RECONCILE_TIMEOUT: Duration = Duration::from_secs(8);
 /// Switching apps logs the old one's `Background` before the new one's `Foreground`.
 const HOME_SETTLE: Duration = Duration::from_millis(200);
+/// What `log stream` prints in place of lines it lost.
+const MESSAGES_DROPPED: &str = "=== Messages dropped during live streaming";
 /// Compact log lines start with `yyyy-MM-dd HH:mm:ss.SSS`.
 const TIMESTAMP_LENGTH: usize = 23;
 
@@ -296,6 +298,8 @@ impl IosSimulatorApplicationContextProvider {
 async fn consume_lines(provider: Weak<Inner>, mut source: IosSimulatorLogStream, sender: ApplicationContextSender) {
     let reason = loop {
         match source.lines.next().await {
+            // The lost lines are only in the history: ending here has it read and the stream reopened.
+            Ok(Some(line)) if line.starts_with(MESSAGES_DROPPED) => break "messagesDropped",
             Ok(Some(line)) => {
                 let Some(inner) = provider.upgrade() else { return };
                 IosSimulatorApplicationContextProvider { inner }.consume(&line, &sender);

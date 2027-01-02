@@ -7,8 +7,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use trail_application::{
-    ApplicationConnection, ApplicationContextConnection, ApplicationContextDemand, ApplicationContextObservationStream,
-    ApplicationDetails, ApplicationIcon, ApplicationLaunchOptions, InstalledApplication,
+    ApplicationConnection, ApplicationContextConnection, ApplicationContextDemand, ApplicationContextHeartbeat,
+    ApplicationContextObservationStream, ApplicationDetails, ApplicationIcon, ApplicationLaunchOptions,
+    InstalledApplication,
 };
 use trail_base::{OnDrop, TrailError, TrailErrorCode, TrailResult};
 use trail_device::{DeviceLockErrors, DeviceLockState};
@@ -201,9 +202,9 @@ impl ApplicationContextConnection for IosDeviceSessionConnection {
         self.context_provider()?.reconcile().await
     }
 
-    /// The foreground is read on a cadence: no heartbeat pull on top.
-    fn application_context_observation_reads(&self) -> bool {
-        true
+    /// The foreground is read on a cadence.
+    fn application_context_heartbeat(&self) -> ApplicationContextHeartbeat {
+        ApplicationContextHeartbeat::Never
     }
 
     async fn use_application_context_demand(&self, demand: Arc<ApplicationContextDemand>) {

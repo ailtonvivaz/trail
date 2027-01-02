@@ -25,7 +25,7 @@ pub use application::saved_deep_link::{
     url_string_with_scheme,
 };
 pub use application_context::application_context::{
-    ApplicationContextConnection, ApplicationContextHealth, ApplicationContextMetrics,
+    ApplicationContextConnection, ApplicationContextHealth, ApplicationContextHeartbeat, ApplicationContextMetrics,
     ApplicationContextObservationStream, ApplicationContextSnapshot, ApplicationSurfaceDiagnostics,
     SessionApplicationContext,
 };
