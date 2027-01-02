@@ -59,12 +59,8 @@ impl PackagedEngine for IosInstanceEngine {
         &self.engine.binary
     }
 
-    fn version(&self) -> &'static str {
-        VERSION
-    }
-
-    async fn verify(&self) -> TrailResult<()> {
-        self.engine.verify().await
+    async fn verify(&self) -> TrailResult<String> {
+        self.engine.verify().await.map(|()| VERSION.into())
     }
 }
 

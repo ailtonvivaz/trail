@@ -132,6 +132,14 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         hasher.combine(correlationID)
     }
 
+    /// A refused engine version is told with the version found and the ones accepted.
+    private static func refusedEngineVersion(_ details: [TrailErrorDetail]) -> LocalizedStringResource? {
+        func detail(_ key: String) -> String? { details.first { $0.key == key }?.value }
+        guard detail("reason") == "android_engine_version", let found = detail("found"),
+              let minimum = detail("minimum"), let before = detail("before") else { return nil }
+        return "error.instance_engine_version_android \(found) \(minimum) \(before)"
+    }
+
     private static func instanceReason(_ reason: String) -> LocalizedStringResource? {
         switch reason {
         case "engine_busy": "error.instance_busy"
@@ -193,7 +201,8 @@ struct PresentationError: Error, Identifiable, Hashable, Sendable {
         let reason = clientError.details.first { $0.key == "reason" }?.value
         return PresentationError(
             kind: kind,
-            localizationKey: reason.flatMap(instanceReason) ?? reason.flatMap(TrailErrorWording.reasonKey) ?? entry.text,
+            localizationKey: refusedEngineVersion(clientError.details)
+                ?? reason.flatMap(instanceReason) ?? reason.flatMap(TrailErrorWording.reasonKey) ?? entry.text,
             technicalCode: clientError.code.rawValue,
             retryable: clientError.retryable,
             correlationID: clientError.correlationID,

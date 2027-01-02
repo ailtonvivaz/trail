@@ -5,7 +5,8 @@ use async_trait::async_trait;
 use trail_base::TrailResult;
 use trail_instance::packages::{EnginePackage, EngineRelease, PackagedEngine};
 
-use super::{AndroidInstanceEngine, Package, VERSION};
+use super::{AndroidInstanceEngine, Package};
+use crate::storage::VERSION;
 
 static RELEASE: EngineRelease = EngineRelease {
     name: "apksim",
@@ -17,7 +18,7 @@ static RELEASE: EngineRelease = EngineRelease {
     peak_bytes: 1_000_000_000,
     license_id: "apksim-0.112.0",
     license,
-    verify: |directory| Package::pinned(directory.join("apksim")).verify(),
+    verify: |directory| Package::pinned(directory.join("apksim")).verify().map(drop),
     link,
 };
 
@@ -62,11 +63,7 @@ impl PackagedEngine for AndroidInstanceEngine {
         &self.package.binary
     }
 
-    fn version(&self) -> &'static str {
-        VERSION
-    }
-
-    async fn verify(&self) -> TrailResult<()> {
+    async fn verify(&self) -> TrailResult<String> {
         let package = self.package.clone();
         tokio::task::spawn_blocking(move || package.verify()).await.map_err(|_| super::storage::unavailable())?
     }

@@ -11,6 +11,7 @@ mod owners;
 pub mod packages;
 mod registry;
 mod tools;
+mod versions;
 pub use tools::{
     CpuTime, Inspection, PermissionChange, ProcessSample, Simulation, SimulationEvents, app_logs, camera, microphone,
     simulated_permission, traffic,
@@ -20,6 +21,7 @@ mod video;
 
 pub use drawing::Drawing;
 pub use owners::{check_owner, owner_file, recover_owners};
+pub use versions::require_version;
 pub use video::{Frame, MAX_FRAME_BYTES, Pacer, Video};
 
 use std::collections::BTreeMap;

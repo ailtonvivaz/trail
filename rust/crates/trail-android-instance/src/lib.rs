@@ -35,7 +35,7 @@ use trail_runtime::{NormalizedPoint, ScreenGeometry};
 
 use channel::Channel;
 use lifecycle::Running;
-use storage::{Journal, Package, VERSION};
+use storage::{Journal, Package};
 
 static LOG: Logger = Logger::new(Area::Runtime, "android-instance");
 
@@ -103,9 +103,9 @@ impl InstanceEngine for AndroidInstanceEngine {
         let recovery = file.clone();
         let name = id.native_identifier().to_owned();
         let apk = build.to_owned();
-        let (journal, app, application, declarations) = tokio::task::spawn_blocking(move || {
-            engine.verify()?;
-            Journal::prepare(file, name, &apk)
+        let (version, (journal, app, application, declarations)) = tokio::task::spawn_blocking(move || {
+            let version = engine.verify()?;
+            Ok::<_, trail_base::TrailError>((version, Journal::prepare(file, name, &apk)?))
         })
         .await
         .map_err(|_| cleanup_required())??;
@@ -140,7 +140,7 @@ impl InstanceEngine for AndroidInstanceEngine {
             Ok((port, channel, data, network, camera)) => Ok(OpenedInstance {
                 application_id: app.clone(),
                 engine: "apksim".into(),
-                version: VERSION.into(),
+                version,
                 offline: lifecycle::offline(options),
                 control: Arc::new(Control {
                     _usage: usage,

@@ -131,11 +131,8 @@ mod tests {
         fn binary(&self) -> &Path {
             &self.1
         }
-        fn version(&self) -> &'static str {
-            RELEASE.version
-        }
-        async fn verify(&self) -> TrailResult<()> {
-            (RELEASE.verify)(self.1.parent().unwrap())
+        async fn verify(&self) -> TrailResult<String> {
+            (RELEASE.verify)(self.1.parent().unwrap()).map(|()| RELEASE.version.into())
         }
     }
 

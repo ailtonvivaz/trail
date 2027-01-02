@@ -11,7 +11,7 @@ use trail_android::{AndroidAPKPackageIdentifier, AndroidBinaryManifest};
 use trail_application::{ApplicationDetails, ApplicationIcon, InstalledApplication};
 use trail_base::{TrailError, TrailErrorCode, TrailResult};
 use trail_host::{DaemonSecureFile, file_identity, open_file_identity};
-use trail_instance::{InstanceApplication, cleanup_required, invalid_reply};
+use trail_instance::{InstanceApplication, cleanup_required, invalid_reply, require_version};
 use trail_logging::LogValue;
 
 use crate::LOG;
@@ -99,7 +99,8 @@ impl Package {
         }
     }
 
-    pub fn verify(&self) -> TrailResult<()> {
+    /// Checks the launcher and the runtime against their digests and answers the copy's version.
+    pub fn verify(&self) -> TrailResult<String> {
         if !self.binary.is_absolute()
             || self.binary.file_name().and_then(|v| v.to_str()) != Some("apksim")
             || !hex(&self.launcher, 64)
@@ -111,10 +112,12 @@ impl Package {
         if !file_identity(&work).map_err(|_| unavailable())?.is_directory {
             return Err(unavailable());
         }
-        let version = read(&work.join("release"), 64).map_err(|_| unavailable())?;
-        if version != format!("{VERSION}\n").as_bytes() {
-            return Err(invalid_reply("android_engine_version"));
-        }
+        let release = read(&work.join("release"), 64).map_err(|_| unavailable())?;
+        let version = std::str::from_utf8(&release)
+            .ok()
+            .and_then(|release| release.strip_suffix('\n'))
+            .ok_or_else(|| invalid_reply("android_engine_version"))?;
+        require_version("apksim", "android_engine_version", VERSION, version)?;
         for (path, expected, limit) in
             [(&self.binary, &self.launcher, 2 * 1024 * 1024), (&work.join("apksim.jar"), &self.jar, 128 * 1024 * 1024)]
         {
@@ -123,7 +126,7 @@ impl Package {
                 return Err(invalid_reply("android_engine_digest"));
             }
         }
-        Ok(())
+        Ok(version.into())
     }
 }
 

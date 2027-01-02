@@ -64,8 +64,8 @@ pub trait PackagedEngine: Send + Sync {
     /// Present when Trail can install the engine.
     fn package(&self) -> Option<&EnginePackage>;
     fn binary(&self) -> &Path;
-    fn version(&self) -> &'static str;
-    async fn verify(&self) -> TrailResult<()>;
+    /// Checks the copy in use and answers its version.
+    async fn verify(&self) -> TrailResult<String>;
 
     /// Folders whose changes may change the component.
     fn folders(&self) -> Vec<PathBuf> {
@@ -76,23 +76,19 @@ pub trait PackagedEngine: Send + Sync {
 
     async fn component(&self) -> PlatformComponentFact {
         let installed = match self.verify().await {
-            Ok(()) => true,
+            Ok(version) => Some(version),
             Err(error) => {
                 LOG.debug("App instance engine unavailable", &[("error.code", LogValue::public(error.code))]);
-                false
+                None
             }
         };
         let copies = self.package().map(EnginePackage::copies).unwrap_or_default();
         PlatformComponentFact {
             id: COMPONENT.into(),
-            installed,
+            installed: installed.is_some(),
+            path: installed.is_some().then(|| self.binary().display().to_string()),
             // The version of an unusable copy tells an update from a repair.
-            version: if installed {
-                Some(self.version().into())
-            } else {
-                copies.iter().map(|(_, version)| version.clone()).max()
-            },
-            path: installed.then(|| self.binary().display().to_string()),
+            version: installed.or_else(|| copies.iter().map(|(_, version)| version.clone()).max()),
             distribution: self.package().map(|package| PlatformComponentDistribution {
                 source: package.release.url.into(),
                 version: package.release.version.into(),
@@ -441,11 +437,8 @@ mod tests {
         fn binary(&self) -> &Path {
             &self.1
         }
-        fn version(&self) -> &'static str {
-            RELEASE.version
-        }
-        async fn verify(&self) -> TrailResult<()> {
-            (RELEASE.verify)(&self.0.directory())
+        async fn verify(&self) -> TrailResult<String> {
+            (RELEASE.verify)(&self.0.directory()).map(|()| RELEASE.version.into())
         }
     }
 
@@ -555,6 +548,9 @@ mod tests {
         discard(engine.0.promote(staged.path()).unwrap()).await.unwrap();
         assert_eq!(engine.0.copies(), [(engine.0.directory(), "2.0".to_owned())]);
         assert_eq!(fs::read_to_string(engine.binary()).unwrap(), "new");
+        drop(staged);
+        let left: Vec<_> = fs::read_dir(engine.0.root()).unwrap().map(|entry| entry.unwrap().path()).collect();
+        assert_eq!(left, [engine.0.directory()]);
     }
 
     #[test]

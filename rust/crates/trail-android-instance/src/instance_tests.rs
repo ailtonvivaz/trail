@@ -8,6 +8,7 @@ use trail_base::TrailErrorCode;
 use trail_instance::Drawing;
 
 use super::*;
+use crate::storage::VERSION;
 
 const APP: &str = "com.example.app";
 const INFO: &str = r#"{"rev":83,"display":{"width":1080,"height":2340,"density":2.75},"windows":[]}"#;
@@ -72,8 +73,16 @@ fn the_launcher_the_runtime_and_the_release_are_checked_before_starting() {
         launcher: format!("{:x}", Sha256::digest(b"launcher")),
         jar: format!("{:x}", Sha256::digest(b"runtime")),
     };
-    package.verify().unwrap();
+    assert_eq!(package.verify().unwrap(), VERSION);
+    let patch = format!("{}.99", VERSION.rsplit_once('.').unwrap().0);
+    fs::write(work.join("release"), format!("{patch}\n")).unwrap();
+    assert_eq!(package.verify().unwrap(), patch);
     fs::write(work.join("release"), "0.0.0\n").unwrap();
+    let error = package.verify().unwrap_err();
+    assert_eq!(error.detail_value("reason"), Some("android_engine_version"));
+    assert_eq!(error.detail_value("found"), Some("0.0.0"));
+    assert_eq!(error.detail_value("minimum"), Some(VERSION));
+    fs::write(work.join("release"), VERSION).unwrap();
     assert!(package.verify().is_err());
     fs::write(work.join("release"), format!("{VERSION}\n")).unwrap();
     fs::write(work.join("apksim.jar"), b"changed").unwrap();

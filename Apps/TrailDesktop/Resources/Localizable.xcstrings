@@ -18579,6 +18579,29 @@
         }
       }
     },
+    "error.instance_engine_version_android %@ %@ %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "apksim %1$@ isn’t supported. Use version %2$@ or later, earlier than %3$@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O apksim %1$@ não é compatível. Use a versão %2$@ ou posterior, anterior à %3$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持 apksim %1$@。请使用 %2$@ 或更高版本，且早于 %3$@。"
+          }
+        }
+      }
+    },
     "error.instance_input" : {
       "extractionState" : "manual",
       "localizations" : {

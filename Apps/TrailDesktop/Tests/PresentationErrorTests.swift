@@ -37,6 +37,29 @@ struct PresentationErrorTests {
         #expect(mapped.retryable)
     }
 
+    @Test("A refused engine version names the version found and the ones accepted")
+    func mapsRefusedEngineVersion() {
+        let source = TrailClientError(
+            code: .runnerIncompatible,
+            message: "engine version",
+            retryable: false,
+            details: [
+                .init(key: "reason", value: "android_engine_version"),
+                .init(key: "found", value: "0.113.0"),
+                .init(key: "minimum", value: "0.112.0"),
+                .init(key: "before", value: "0.113.0"),
+            ]
+        )
+
+        let mapped = PresentationError.map(source)
+
+        #expect(mapped.localizationKey.key == "error.instance_engine_version_android %@ %@ %@")
+        var english = mapped.localizationKey
+        english.locale = Locale(identifier: "en")
+        #expect(String(localized: english)
+            == "apksim 0.113.0 isn’t supported. Use version 0.112.0 or later, earlier than 0.113.0.")
+    }
+
     @Test("Cancellation remains typed")
     func mapsCancellation() {
         let mapped = PresentationError.map(CancellationError())
