@@ -96,7 +96,7 @@ impl IosSimulatorFramebufferBackend for SimulatorKitFramebufferBackend {
             runtime: self.runtime.clone(),
             frame_callbacks: Arc::new(LatestCallbackCoalescer::new(callback_queue.clone())),
             topology_callbacks: Arc::new(LatestCallbackCoalescer::new(callback_queue.clone())),
-            state: Mutex::default(),
+            state: Arc::default(),
         }))
     }
 }
@@ -171,6 +171,8 @@ impl LatestCallbackCoalescer {
 }
 
 struct Registered {
+    /// The descriptor's identifier.
+    display: String,
     descriptor: RuntimeObject,
     callbacks: RuntimeRegistration,
 }
@@ -179,8 +181,53 @@ struct Registered {
 struct ConnectionState {
     objects: HashMap<String, RuntimeObject>,
     registrations: HashMap<String, Registered>,
+    surfaces: KnownSurfaces,
     next_registration: u64,
     closed: bool,
+}
+
+/// What each registered display draws into, by descriptor: a surface, or nothing for a port that is
+/// not in use (a Simulator has several).
+///
+/// Asking SimulatorKit is a round trip to another process, for every display and every frame if
+/// nothing remembers the answers. An answer is good until a surfaces or properties callback says
+/// otherwise, a frame does not fit it, or somebody wants the screen without waiting for either.
+#[derive(Default)]
+struct KnownSurfaces {
+    surfaces: HashMap<String, Option<KnownSurface>>,
+    /// Moves every time an answer is dropped: one that was on its way then is not kept.
+    generation: u64,
+}
+
+struct KnownSurface {
+    surface: Surface,
+    /// The surface's seed when it was read, and then at each frame of its display.
+    seed: u32,
+}
+
+impl KnownSurfaces {
+    fn forget(&mut self) {
+        self.surfaces.clear();
+        self.generation += 1;
+    }
+
+    /// The display drew a frame, so it has a surface and that surface changed. An answer that does
+    /// not fit is dropped: nothing, or a surface that stayed the same because another took its place.
+    fn drew(&mut self, display: &str) {
+        if let Some(Some(known)) = self.surfaces.get_mut(display) {
+            let seed = known.surface.seed();
+            if std::mem::replace(&mut known.seed, seed) != seed {
+                return;
+            }
+        }
+        self.surfaces.remove(display);
+        self.generation += 1;
+    }
+}
+
+fn lock(state: &Mutex<ConnectionState>) -> MutexGuard<'_, ConnectionState> {
+    // Every update leaves the maps consistent.
+    state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 struct Connection {
@@ -191,13 +238,44 @@ struct Connection {
     runtime: Arc<dyn SimulatorKitFramebufferRuntime>,
     frame_callbacks: Arc<LatestCallbackCoalescer>,
     topology_callbacks: Arc<LatestCallbackCoalescer>,
-    state: Mutex<ConnectionState>,
+    state: Arc<Mutex<ConnectionState>>,
 }
 
 impl Connection {
     fn lock(&self) -> MutexGuard<'_, ConnectionState> {
-        // Every update leaves the maps consistent.
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.state)
+    }
+
+    /// The surface the display draws into now.
+    fn surface(&self, display: &str) -> Option<Surface> {
+        let (object, generation) = {
+            let state = self.lock();
+            if state.closed {
+                return None;
+            }
+            if let Some(known) = state.surfaces.surfaces.get(display) {
+                return known.as_ref().map(|known| known.surface.clone());
+            }
+            (state.objects.get(display)?.clone(), state.surfaces.generation)
+        };
+        let surface = match self.runtime.framebuffer_surface(&object) {
+            Ok(surface) => surface,
+            Err(error) => {
+                LOG.debug(
+                    "Could not read the current SimulatorKit framebuffer surface",
+                    &[("cause", LogValue::error(&error))],
+                );
+                return None;
+            }
+        };
+        let mut state = self.lock();
+        // Nothing tells when the surface of a display without callbacks changes.
+        let registered = state.registrations.values().any(|registered| registered.display == display);
+        if registered && !state.closed && state.surfaces.generation == generation {
+            let known = surface.clone().map(|surface| KnownSurface { seed: surface.seed(), surface });
+            state.surfaces.surfaces.insert(display.to_owned(), known);
+        }
+        surface
     }
 
     fn unregister_runtime(&self, registered: &Registered, message: &'static str) {
@@ -230,27 +308,12 @@ impl IosSimulatorFramebufferBackendConnection for Connection {
             return Err(closed_error());
         }
         state.objects = next;
+        state.surfaces.forget();
         Ok(order)
     }
 
     fn current_frame(&self, descriptor: &IosSimulatorFramebufferDescriptor) -> Option<IosSimulatorFramebuffer> {
-        let object = {
-            let state = self.lock();
-            if state.closed {
-                return None;
-            }
-            state.objects.get(&descriptor.identifier)?.clone()
-        };
-        let surface = match self.runtime.framebuffer_surface(&object) {
-            Ok(surface) => surface?,
-            Err(error) => {
-                LOG.debug(
-                    "Could not read the current SimulatorKit framebuffer surface",
-                    &[("cause", LogValue::error(&error))],
-                );
-                return None;
-            }
-        };
+        let surface = self.surface(&descriptor.identifier)?;
         let (width, height) = (surface.width(), surface.height());
         if width == 0 || height == 0 {
             return None;
@@ -264,6 +327,10 @@ impl IosSimulatorFramebufferBackendConnection for Connection {
             seed,
             captured_at_monotonic_nanoseconds: self.clock.now(),
         })
+    }
+
+    fn refresh(&self) {
+        self.lock().surfaces.forget();
     }
 
     fn register(
@@ -282,13 +349,26 @@ impl IosSimulatorFramebufferBackendConnection for Connection {
         };
         let frames = self.frame_callbacks.clone();
         let topology = self.topology_callbacks.clone();
+        let (drawing, changing) = (Arc::downgrade(&self.state), Arc::downgrade(&self.state));
+        let display = descriptor.identifier.clone();
+        // The answers are dropped at once, not in the queue: a frame already waiting there asks again.
         let callbacks = self.runtime.register_callbacks(
             &object,
             &self.callback_queue,
-            Arc::new(move || frames.submit(frame_changed.clone())),
-            Arc::new(move || topology.submit(topology_changed.clone())),
+            Arc::new(move || {
+                if let Some(state) = drawing.upgrade() {
+                    lock(&state).surfaces.drew(&display);
+                }
+                frames.submit(frame_changed.clone());
+            }),
+            Arc::new(move || {
+                if let Some(state) = changing.upgrade() {
+                    lock(&state).surfaces.forget();
+                }
+                topology.submit(topology_changed.clone());
+            }),
         )?;
-        let registered = Registered { descriptor: object, callbacks };
+        let registered = Registered { display: descriptor.identifier.clone(), descriptor: object, callbacks };
 
         let mut state = self.lock();
         // The identifier is the object's identity, so a surviving entry is the same object.
@@ -314,6 +394,7 @@ impl IosSimulatorFramebufferBackendConnection for Connection {
     fn unregister(&self, registration: &IosSimulatorFramebufferRegistration) {
         let (registered, count) = {
             let mut state = self.lock();
+            state.surfaces.forget();
             (state.registrations.remove(&registration.identifier), state.registrations.len())
         };
         let Some(registered) = registered else { return };
@@ -329,6 +410,7 @@ impl IosSimulatorFramebufferBackendConnection for Connection {
             }
             state.closed = true;
             state.objects.clear();
+            state.surfaces.forget();
             std::mem::take(&mut state.registrations)
         };
         self.metrics.set_registered_framebuffer_callback_count(0);

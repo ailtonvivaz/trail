@@ -10,7 +10,7 @@ use trail_runtime::{
 };
 
 use super::*;
-use crate::stream::{FramebufferHandler, FramebufferTerminalHandler, Surface};
+use crate::stream::Surface;
 use crate::test_support::{frame_of, geometry, pixel_size};
 
 /// Pixels in BGRA, over rows `bytes_per_row` apart.
@@ -70,70 +70,79 @@ fn surface_dimensions_drive_visual_orientation_without_inventing_physical_orient
     assert_eq!(screenshot.geometry.device_physical_orientation, None);
 }
 
-struct FakeSource {
+#[derive(Default)]
+struct Calls {
+    /// The panel each read asked for.
+    reads: Vec<Option<ScreenPixelSize>>,
+    closes: u32,
+}
+
+struct FakeReader {
     frame: IosSimulatorFramebuffer,
-    /// running, starts, stops
-    state: Mutex<(bool, u32, u32)>,
-    /// When present, `start` reports its entry and waits to be released.
+    calls: Mutex<Calls>,
+    /// When present, a read reports its entry and waits to be released.
     gate: Option<(async_mpsc::UnboundedSender<()>, Mutex<mpsc::Receiver<()>>)>,
 }
 
-impl IosSimulatorFramebufferSourcing for FakeSource {
-    fn start(&self, on_frame: FramebufferHandler, _: FramebufferTerminalHandler) -> TrailResult<()> {
-        {
-            let mut state = self.state.lock().unwrap();
-            state.0 = true;
-            state.1 += 1;
-        }
+impl FakeReader {
+    fn of(frame: IosSimulatorFramebuffer) -> Arc<Self> {
+        Arc::new(Self { frame, calls: Mutex::default(), gate: None })
+    }
+
+    fn reads(&self) -> Vec<Option<ScreenPixelSize>> {
+        self.calls.lock().unwrap().reads.clone()
+    }
+
+    fn closes(&self) -> u32 {
+        self.calls.lock().unwrap().closes
+    }
+}
+
+impl IosSimulatorFramebufferReading for FakeReader {
+    fn read(&self, native_pixel_size: Option<ScreenPixelSize>) -> TrailResult<IosSimulatorFramebuffer> {
+        self.calls.lock().unwrap().reads.push(native_pixel_size);
         if let Some((entered, release)) = &self.gate {
             entered.send(()).unwrap();
             release.lock().unwrap().recv_timeout(Duration::from_secs(30)).unwrap();
         }
-        on_frame(self.frame.clone());
-        Ok(())
+        Ok(self.frame.clone())
     }
 
-    fn request_current_frame(&self) {}
-
-    fn stop(&self) {
-        let mut state = self.state.lock().unwrap();
-        if std::mem::take(&mut state.0) {
-            state.2 += 1;
-        }
+    fn close(&self) {
+        self.calls.lock().unwrap().closes += 1;
     }
 }
 
-fn provider(source: Arc<FakeSource>) -> IosSimulatorScreenshotProvider {
-    IosSimulatorScreenshotProvider::with_source(media_queue("screenshot-provider-test"), source)
+fn provider(reader: Arc<FakeReader>) -> IosSimulatorScreenshotProvider {
+    IosSimulatorScreenshotProvider::with_reader(media_queue("screenshot-provider-test"), reader)
 }
 
 #[tokio::test]
-async fn one_native_source_is_retained_until_session_teardown() {
-    let source =
-        Arc::new(FakeSource { frame: frame(2, 2, 8, &[[255, 0, 0, 255]; 4]), state: Mutex::default(), gate: None });
-    let provider = provider(source.clone());
+async fn each_screenshot_reads_the_screen_until_session_teardown() {
+    let reader = FakeReader::of(frame(2, 2, 8, &[[255, 0, 0, 255]; 4]));
+    let provider = provider(reader.clone());
     let seed = seed_geometry(2.0, 2.0);
     provider.prepare().await.unwrap();
     let first = provider.capture(seed).await.unwrap();
     let second = provider.capture(seed).await.unwrap();
-    assert_eq!(*source.state.lock().unwrap(), (true, 1, 0));
     assert_eq!(first.geometry, second.geometry);
     assert_eq!(first.sha256, second.sha256);
+    assert_eq!((reader.reads(), reader.closes()), (vec![None; 3], 0));
     provider.shutdown().await;
-    assert_eq!(source.state.lock().unwrap().2, 1);
     assert_eq!(provider.capture(seed).await.unwrap_err().code, TrailErrorCode::Cancelled);
+    assert_eq!((reader.reads().len(), reader.closes()), (3, 1));
 }
 
 #[tokio::test]
 async fn a_caller_leaves_while_the_setup_is_still_blocked() {
     let (entered, mut entry) = async_mpsc::unbounded_channel();
     let (release, released) = mpsc::channel();
-    let source = Arc::new(FakeSource {
+    let reader = Arc::new(FakeReader {
         frame: frame(1, 1, 4, &[[0, 0, 0, 255]]),
-        state: Mutex::default(),
+        calls: Mutex::default(),
         gate: Some((entered, Mutex::new(released))),
     });
-    let provider = Arc::new(provider(source.clone()));
+    let provider = Arc::new(provider(reader.clone()));
     let preparing = provider.clone();
     let task = tokio::spawn(async move { preparing.prepare().await });
     entry.recv().await.unwrap();
@@ -141,7 +150,7 @@ async fn a_caller_leaves_while_the_setup_is_still_blocked() {
     assert!(task.await.unwrap_err().is_cancelled());
     release.send(()).unwrap();
     provider.shutdown().await;
-    assert_eq!(source.state.lock().unwrap().2, 1);
+    assert_eq!(reader.closes(), 1);
 }
 
 #[test]
@@ -172,12 +181,7 @@ fn only_a_native_shaped_frame_of_a_quarter_turned_panel_is_turned_upright() {
 
 #[tokio::test]
 async fn a_live_frame_preserves_the_native_pixels_without_row_padding() {
-    let source = Arc::new(FakeSource {
-        frame: frame(2, 1, 16, &[[35, 25, 0, 255], [0, 0, 64, 128]]),
-        state: Mutex::default(),
-        gate: None,
-    });
-    let provider = provider(source);
+    let provider = provider(FakeReader::of(frame(2, 1, 16, &[[35, 25, 0, 255], [0, 0, 64, 128]])));
     let live = provider.live_frame(seed_geometry(2.0, 1.0)).await.unwrap();
     assert_eq!((live.width, live.height), (2, 1));
     assert_eq!(live.rgba, [0, 25, 35, 255, 128, 0, 0, 128]);

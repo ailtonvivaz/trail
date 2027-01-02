@@ -7,7 +7,7 @@ use trail_runtime::ScreenStreamEpoch;
 use trail_stream::ScreenStreamProducerMetricsRecorder;
 
 use crate::stream::*;
-use crate::test_support::surface;
+use crate::test_support::{fill, surface};
 
 const UDID: &str = "00000000-0000-0000-0000-000000000001";
 const HANG_GUARD: Duration = Duration::from_secs(30);
@@ -26,11 +26,15 @@ struct Descriptor(usize);
 struct Runtime {
     failure: Option<Failure>,
     descriptors: Vec<Arc<Descriptor>>,
-    surface: Surface,
+    surface: Mutex<Option<Surface>>,
+    surface_reads: AtomicUsize,
+    /// Runs once, in the middle of a surface read.
+    during_read: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     unregistrations: AtomicUsize,
     active_registrations: AtomicUsize,
     registering: AtomicBool,
     frame_callbacks: Mutex<Vec<Option<FramebufferCallback>>>,
+    topology_callbacks: Mutex<Vec<Option<FramebufferCallback>>>,
     surface_requires_registration: bool,
     invoke_frame_on_register: bool,
 }
@@ -40,11 +44,14 @@ impl Runtime {
         Arc::new(Self {
             failure,
             descriptors: (0..count).map(|index| Arc::new(Descriptor(index))).collect(),
-            surface: surface(4, 3, [0, 0, 0, 255]),
+            surface: Mutex::new(Some(surface(4, 3, [0, 0, 0, 255]))),
+            surface_reads: AtomicUsize::new(0),
+            during_read: Mutex::default(),
             unregistrations: AtomicUsize::new(0),
             active_registrations: AtomicUsize::new(0),
             registering: AtomicBool::new(false),
             frame_callbacks: Mutex::new(vec![None; count]),
+            topology_callbacks: Mutex::new(vec![None; count]),
             surface_requires_registration: requires_registration,
             invoke_frame_on_register: invoke_on_register,
         })
@@ -54,11 +61,28 @@ impl Runtime {
         Self::new(failure, count, false, false)
     }
 
+    /// The display draws a picture into its surface.
+    fn draw(&self, index: usize) {
+        fill(self.surface.lock().unwrap().as_ref().expect("a surface"), [0, 0, 255, 255]);
+        self.emit(index);
+    }
+
     fn emit(&self, index: usize) {
         let callback = self.frame_callbacks.lock().unwrap()[index].clone();
         if let Some(callback) = callback {
             callback();
         }
+    }
+
+    /// Another surface takes the place of the display's, and SimulatorKit says so.
+    fn replace_surface(&self, index: usize, surface: Surface) {
+        *self.surface.lock().unwrap() = Some(surface);
+        let callback = self.topology_callbacks.lock().unwrap()[index].clone();
+        callback.expect("a registered display")();
+    }
+
+    fn surface_reads(&self) -> usize {
+        self.surface_reads.load(Ordering::SeqCst)
     }
 
     fn unregisters(&self) -> usize {
@@ -114,10 +138,16 @@ impl SimulatorKitFramebufferRuntime for Runtime {
     }
 
     fn framebuffer_surface(&self, _: &RuntimeObject) -> TrailResult<Option<Surface>> {
+        self.surface_reads.fetch_add(1, Ordering::SeqCst);
         if self.failure == Some(Failure::SurfaceAbsent) || (self.surface_requires_registration && self.active() == 0) {
             return Ok(None);
         }
-        Ok(Some(self.surface.clone()))
+        let surface = self.surface.lock().unwrap().clone();
+        let during_read = self.during_read.lock().unwrap().take();
+        if let Some(during_read) = during_read {
+            during_read();
+        }
+        Ok(surface)
     }
 
     fn register_callbacks(
@@ -125,10 +155,11 @@ impl SimulatorKitFramebufferRuntime for Runtime {
         descriptor: &RuntimeObject,
         _: &CallbackQueue,
         frame_changed: FramebufferCallback,
-        _: FramebufferCallback,
+        topology_changed: FramebufferCallback,
     ) -> TrailResult<RuntimeRegistration> {
         self.active_registrations.fetch_add(1, Ordering::SeqCst);
         self.frame_callbacks.lock().unwrap()[Self::index(descriptor)] = Some(frame_changed.clone());
+        self.topology_callbacks.lock().unwrap()[Self::index(descriptor)] = Some(topology_changed);
         if self.invoke_frame_on_register {
             self.registering.store(true, Ordering::SeqCst);
             frame_changed();
@@ -141,6 +172,7 @@ impl SimulatorKitFramebufferRuntime for Runtime {
         self.unregistrations.fetch_add(1, Ordering::SeqCst);
         self.active_registrations.fetch_sub(1, Ordering::SeqCst);
         self.frame_callbacks.lock().unwrap()[Self::index(descriptor)] = None;
+        self.topology_callbacks.lock().unwrap()[Self::index(descriptor)] = None;
         Ok(())
     }
 }
@@ -314,4 +346,118 @@ fn an_absent_surface_fails_typed_and_leaves_no_source() {
     assert_eq!(statistics.registered_framebuffer_callback_count, 0);
     assert_eq!(runtime.active(), 0);
     assert_eq!(runtime.unregisters(), 1);
+}
+
+#[test]
+fn a_surface_is_read_once_until_another_takes_its_place() {
+    let runtime = Runtime::plain(None, 1);
+    let queue = media_queue("framebuffer-backend-known-surface-test");
+    let connection = backend(&runtime, &Arc::default()).connect(UDID, &queue).unwrap();
+    let descriptor = connection.descriptors().unwrap().remove(0);
+    let frames = |count: usize| -> Vec<_> {
+        (0..count).map(|_| connection.current_frame(&descriptor).map(|frame| (frame.width, frame.height))).collect()
+    };
+
+    // Nothing tells when the surface of a display without callbacks changes.
+    assert_eq!(frames(2), [Some((4, 3)); 2]);
+    assert_eq!(runtime.surface_reads(), 2);
+
+    let registration = connection.register(&descriptor, Arc::new(|| {}), Arc::new(|| {})).unwrap();
+    assert_eq!(frames(3), [Some((4, 3)); 3]);
+    assert_eq!(runtime.surface_reads(), 3);
+
+    runtime.replace_surface(0, surface(3, 4, [0, 0, 0, 255]));
+    assert_eq!(frames(3), [Some((3, 4)); 3]);
+    assert_eq!(runtime.surface_reads(), 4);
+
+    connection.unregister(&registration);
+    assert_eq!(frames(2), [Some((3, 4)); 2]);
+    assert_eq!(runtime.surface_reads(), 6);
+    connection.close();
+    assert_eq!(frames(1), [None]);
+}
+
+#[test]
+fn a_surface_replaced_while_it_was_being_read_is_read_again() {
+    let runtime = Runtime::plain(None, 1);
+    let queue = media_queue("framebuffer-backend-replaced-surface-test");
+    let connection = backend(&runtime, &Arc::default()).connect(UDID, &queue).unwrap();
+    let descriptor = connection.descriptors().unwrap().remove(0);
+    connection.register(&descriptor, Arc::new(|| {}), Arc::new(|| {})).unwrap();
+    let replaced = runtime.clone();
+    *runtime.during_read.lock().unwrap() =
+        Some(Box::new(move || replaced.replace_surface(0, surface(3, 4, [0, 0, 0, 255]))));
+
+    let widths: Vec<_> = (0..3).map(|_| connection.current_frame(&descriptor).unwrap().width).collect();
+
+    assert_eq!(widths, [4, 3, 3]);
+    assert_eq!(runtime.surface_reads(), 2);
+}
+
+#[test]
+fn a_display_without_a_surface_is_asked_again_when_it_draws() {
+    let runtime = Runtime::plain(None, 1);
+    *runtime.surface.lock().unwrap() = None;
+    let queue = media_queue("framebuffer-backend-unused-display-test");
+    let connection = backend(&runtime, &Arc::default()).connect(UDID, &queue).unwrap();
+    let descriptor = connection.descriptors().unwrap().remove(0);
+    connection.register(&descriptor, Arc::new(|| {}), Arc::new(|| {})).unwrap();
+    let widths =
+        || -> Vec<_> { (0..3).map(|_| connection.current_frame(&descriptor).map(|frame| frame.width)).collect() };
+
+    assert_eq!(widths(), [None; 3]);
+    assert_eq!(runtime.surface_reads(), 1);
+
+    *runtime.surface.lock().unwrap() = Some(surface(4, 3, [0, 0, 0, 255]));
+    runtime.draw(0);
+    assert_eq!(widths(), [Some(4); 3]);
+    runtime.draw(0);
+    assert_eq!(widths(), [Some(4); 3]);
+    assert_eq!(runtime.surface_reads(), 2);
+}
+
+#[test]
+fn a_surface_replaced_without_notice_is_read_again_at_the_next_frame() {
+    let runtime = Runtime::plain(None, 1);
+    let queue = media_queue("framebuffer-backend-silent-replacement-test");
+    let connection = backend(&runtime, &Arc::default()).connect(UDID, &queue).unwrap();
+    let descriptor = connection.descriptors().unwrap().remove(0);
+    connection.register(&descriptor, Arc::new(|| {}), Arc::new(|| {})).unwrap();
+    let width = || connection.current_frame(&descriptor).unwrap().width;
+
+    for _ in 0..3 {
+        runtime.draw(0);
+        assert_eq!(width(), 4);
+    }
+    assert_eq!(runtime.surface_reads(), 1);
+
+    *runtime.surface.lock().unwrap() = Some(surface(3, 4, [0, 0, 0, 255]));
+    runtime.draw(0);
+    assert_eq!(width(), 3);
+    assert_eq!(runtime.surface_reads(), 2);
+}
+
+/// The stall watchdog asks for the screen because callbacks may have stopped, and then nothing else
+/// says that the surface is another one.
+#[test]
+fn whoever_asks_for_the_screen_gets_the_surface_on_it_now() {
+    let runtime = Runtime::plain(None, 1);
+    let queue = media_queue("framebuffer-backend-asked-frame-test");
+    let source =
+        IosSimulatorFramebufferSource::with_backend(UDID, queue.clone(), Arc::new(backend(&runtime, &Arc::default())));
+    let widths = Arc::new(Mutex::new(Vec::new()));
+    let received = widths.clone();
+    source
+        .start(
+            Arc::new(move |frame| received.lock().unwrap().push(frame.width)),
+            Arc::new(|error| panic!("unexpected terminal error: {error:?}")),
+        )
+        .unwrap();
+
+    *runtime.surface.lock().unwrap() = Some(surface(3, 4, [0, 0, 0, 255]));
+    source.request_current_frame();
+    queue.exec_sync(|| {});
+
+    assert_eq!(*widths.lock().unwrap(), [4, 3]);
+    source.stop();
 }

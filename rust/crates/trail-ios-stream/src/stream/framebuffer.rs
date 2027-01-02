@@ -51,6 +51,8 @@ pub struct IosSimulatorFramebufferRegistration {
 pub trait IosSimulatorFramebufferBackendConnection: Send + Sync {
     fn descriptors(&self) -> TrailResult<Vec<IosSimulatorFramebufferDescriptor>>;
     fn current_frame(&self, descriptor: &IosSimulatorFramebufferDescriptor) -> Option<IosSimulatorFramebuffer>;
+    /// Makes the next `current_frame` of every display ask the Simulator, whatever it said before.
+    fn refresh(&self);
     fn register(
         &self,
         descriptor: &IosSimulatorFramebufferDescriptor,
