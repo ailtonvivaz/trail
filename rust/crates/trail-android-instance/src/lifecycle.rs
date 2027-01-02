@@ -56,6 +56,7 @@ fn isolate_network(cmd: &mut Command, options: LaunchOptions) {
 
 fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) -> Command {
     // A lost parent closes stdin before the gate. Paths are positional arguments only.
+    // No time limit: an instance lasts until it is discarded, and the journal finds one a lost daemon left.
     let mut cmd = Command::new("/bin/sh");
     cmd.args(["-c", r#"read -r ready && [ "$ready" = go ] && exec "$@""#, "trail"]).arg(&package.binary).env_clear();
     isolate_network(&mut cmd, options);
@@ -79,7 +80,6 @@ fn launch_command(package: &Package, journal: &Journal, options: LaunchOptions) 
         "--control-token-file",
     ])
     .arg(journal.token_file())
-    .args(["--timeout", "3600"])
     .arg(journal.build_file())
     .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
     // A virtual output preserves AudioTrack timing without opening a host audio device.
@@ -253,6 +253,20 @@ pub(crate) async fn recover(file: PathBuf, clock: SharedClock) -> TrailResult<()
 #[cfg(all(test, target_os = "macos"))]
 mod instance_tests {
     use super::*;
+
+    #[test]
+    fn an_instance_has_no_time_limit() {
+        let root = PathBuf::from("/Users/dev/instance");
+        let record = serde_json::from_value(serde_json::json!({
+            "name": "a".repeat(32), "root": &root, "token": "b".repeat(64), "volume": 0, "inode": 1, "process": null
+        }))
+        .unwrap();
+        let journal = Journal { path: root.join("owner.json"), root, record };
+        let cmd = launch_command(&Package::pinned("/opt/apksim/apksim".into()), &journal, LaunchOptions::default());
+        let args: Vec<_> = cmd.as_std().get_args().collect();
+        assert!(args.iter().any(|arg| *arg == "--headless"));
+        assert!(!args.iter().any(|arg| *arg == "--timeout"));
+    }
 
     #[test]
     fn a_launch_stays_isolated_and_never_opens_an_implicit_local_port() {

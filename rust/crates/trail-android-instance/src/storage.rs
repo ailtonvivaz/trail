@@ -151,7 +151,7 @@ pub(crate) struct Record {
 
 #[derive(Clone)]
 pub(crate) struct Journal {
-    path: PathBuf,
+    pub path: PathBuf,
     pub root: PathBuf,
     pub record: Record,
 }
