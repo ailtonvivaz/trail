@@ -18,7 +18,9 @@ use trail_android_emulator::{
 use trail_android_setup::{AndroidPlatformSetupProvider, system_free_disk_bytes};
 use trail_android_stream::H264EncoderFactory;
 use trail_android_tools::{AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform};
-use trail_base::{Buffering, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailResult, event_stream};
+use trail_base::{
+    Buffering, DeviceNamespace, DevicePlatform, EventStream, OwnedTask, SharedClock, TrailResult, event_stream,
+};
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration, PlatformSetupNetworkMonitoring};
 use trail_daemon_operations::{OperationServices, OperationTable};
 use trail_daemon_runtime::{
@@ -218,10 +220,13 @@ impl DaemonComposition {
             .with_install_directory(data_directory.join("app-instance-engines")),
         );
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        let ios_engine = Arc::new(trail_ios_instance::IosInstanceEngine::new(
-            TrailPaths::new(data_directory).runtime().join("app-instances/ios"),
-            clock.clone(),
-        ));
+        let ios_engine = Arc::new(
+            trail_ios_instance::IosInstanceEngine::new(
+                TrailPaths::new(data_directory).runtime().join("app-instances/ios"),
+                clock.clone(),
+            )
+            .with_install_directory(data_directory.join("app-instance-engines")),
+        );
         let engines: Vec<Arc<dyn trail_instance::InstanceEngine>> = vec![
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             android_engine.clone(),
@@ -229,7 +234,9 @@ impl DaemonComposition {
             ios_engine.clone(),
         ];
         let instances = trail_instance::Instances::with_sounds(engines, clock.clone(), recording_sounds());
-        instances.recover().await;
+        // Left-over apps may take long to close, and no device waits for them: only an open does.
+        let recovering = instances.clone();
+        drop(tokio::spawn(async move { recovering.recover().await }));
         platforms.tool_providers.extend(instances.tool_providers());
         runtime.instances = Some(instances.clone());
         runtime.tool_providers = platforms.tool_providers;
@@ -352,8 +359,12 @@ impl DaemonComposition {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         {
             use super::instance_setup::InstanceSetup;
-            application.platform_setup_providers.push(Arc::new(InstanceSetup::Android(android_engine, clock.clone())));
-            application.platform_setup_providers.push(Arc::new(InstanceSetup::Ios(ios_engine, clock.clone())));
+            let engines: [(DevicePlatform, Arc<dyn trail_instance::packages::PackagedEngine>); 2] =
+                [(DevicePlatform::Ios, ios_engine), (DevicePlatform::Android, android_engine)];
+            for (platform, engine) in engines {
+                let setup = InstanceSetup { platform, engine, clock: clock.clone() };
+                application.platform_setup_providers.push(Arc::new(setup));
+            }
         }
         application.platform_setup_network = Some(Arc::new(SystemNetworkMonitor));
         application.platform_setup_disk_space = Arc::new(|| {

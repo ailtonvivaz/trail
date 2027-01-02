@@ -7,6 +7,8 @@ mod features;
 mod hub;
 pub use features::{Axis, Feature, Gesture};
 mod owners;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod packages;
 mod registry;
 mod tools;
 pub use tools::{
@@ -391,6 +393,15 @@ fn decode(bytes: Vec<u8>, geometry: ScreenGeometry, expected: Option<&str>) -> T
 pub fn invalid_reply(reason: &str) -> TrailError {
     TrailError::new(TrailErrorCode::RunnerIncompatible, "The app instance engine returned an incompatible response.")
         .detail("reason", reason)
+}
+
+/// Why a launch failed is what the person needs, even when its rollback failed too. The owner record
+/// stays for the next recovery.
+pub fn rolled_back(error: TrailError, rollback: TrailResult<()>) -> TrailError {
+    let Err(cleanup) = rollback else { return error };
+    registry::LOG
+        .notice("Could not roll back an app launch", &[("error.code", trail_logging::LogValue::public(cleanup.code))]);
+    error.cause(cleanup.code)
 }
 
 pub fn unavailable(reason: &str) -> TrailError {

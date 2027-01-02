@@ -7,6 +7,8 @@ mod handoff;
 mod input;
 mod inspection;
 mod lifecycle;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod setup;
 mod simulation;
 mod status;
 mod surface;
@@ -38,52 +40,35 @@ static LOG: Logger = Logger::new(Area::Runtime, "ios-instance");
 
 pub struct IosInstanceEngine {
     engine: Engine,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    managed: Option<trail_instance::packages::EnginePackage>,
     directory: PathBuf,
     clock: SharedClock,
 }
 
 impl IosInstanceEngine {
     pub fn new(directory: PathBuf, clock: SharedClock) -> Self {
-        let (binary, manifest) = match (std::env::var_os("TRAIL_APPSIM"), option_env!("TRAIL_BUNDLED_APPSIM_SHA256")) {
-            (None, Some(digest)) => {
-                let binary = std::env::current_exe()
-                    .map_err(|error| {
-                        LOG.debug("Cannot locate bundled iOS engine", &[("error", LogValue::error(&error))]);
-                    })
-                    .ok()
-                    .and_then(|exe| Some(exe.parent()?.parent()?.join("Resources/appsim/bin/appsim")))
-                    .unwrap_or_default();
-                (binary, digest.to_owned())
-            }
-            (path, _) => {
-                (path.map(PathBuf::from).unwrap_or_default(), std::env::var("TRAIL_APPSIM_SHA256").unwrap_or_default())
-            }
+        let engine = Engine {
+            binary: std::env::var_os("TRAIL_APPSIM").map(PathBuf::from).unwrap_or_default(),
+            manifest: std::env::var("TRAIL_APPSIM_SHA256").unwrap_or_default(),
+            root: directory.join("state"),
         };
-        Self { engine: Engine { binary, manifest, root: directory.join("state") }, directory, clock }
-    }
-
-    pub async fn setup_component(&self) -> trail_device::PlatformComponentFact {
-        let installed = match self.engine.verify().await {
-            Ok(()) => true,
-            Err(error) => {
-                LOG.debug(
-                    "External iOS app instance package unavailable",
-                    &[("error.code", LogValue::public(error.code))],
-                );
-                false
-            }
-        };
-        trail_device::PlatformComponentFact {
-            id: "app-instance".into(),
-            installed,
-            distribution: None,
-            version: installed.then(|| VERSION.to_owned()),
-            path: installed.then(|| self.engine.binary.display().to_string()),
+        Self {
+            engine,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            managed: None,
+            directory,
+            clock,
         }
     }
 
-    pub fn package_directory(&self) -> Option<PathBuf> {
-        self.engine.binary.parent().filter(|p| p.is_absolute()).map(Path::to_owned)
+    /// Keeps an engine that Trail installed in place while an app uses it.
+    async fn lease(&self) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(package) = &self.managed {
+            return Some(package.lease().await);
+        }
+        None
     }
 
     async fn connect(
@@ -92,6 +77,7 @@ impl IosInstanceEngine {
         path: &Path,
         id: &DeviceId,
         options: trail_instance::LaunchOptions,
+        usage: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
         cancel: CancellationToken,
     ) -> TrailResult<OpenedInstance> {
         let target = lifecycle::launch(&self.engine, journal, path, options, &cancel).await?;
@@ -106,6 +92,7 @@ impl IosInstanceEngine {
         }
         let application_id = journal.record().bundle;
         let control = Control {
+            _usage: usage,
             application: presentation(path, id, &application_id).await,
             run: Active::start(lease, driver, bridge, hello, path, options, inspect_data),
         };
@@ -148,6 +135,7 @@ impl InstanceEngine for IosInstanceEngine {
         if options.offline == Some(false) {
             return Err(trail_instance::offline_only("iOS app instances always run without internet."));
         }
+        let usage = self.lease().await;
         self.engine.verify().await?;
         if !path.symlink_metadata().is_ok_and(|m| m.is_dir())
             || !path.join("Info.plist").symlink_metadata().is_ok_and(|m| m.is_file())
@@ -163,12 +151,12 @@ impl InstanceEngine for IosInstanceEngine {
             return Err(cleanup_required());
         }
         let journal = lifecycle::prepare(&self.engine, path, id, file).await?;
-        match self.connect(&journal, path, id, options, cancel).await {
+        match self.connect(&journal, path, id, options, usage, cancel).await {
             Ok(opened) => Ok(opened),
             Err(error) => {
                 LOG.debug("Rolling back an app launch", &[("error.code", LogValue::public(error.code))]);
-                lifecycle::recover(&self.engine, journal, self.clock.clone()).await?;
-                Err(error)
+                let rollback = lifecycle::recover(&self.engine, journal, self.clock.clone()).await;
+                Err(trail_instance::rolled_back(error, rollback))
             }
         }
     }
@@ -378,6 +366,7 @@ async fn presentation(_: &Path, _: &DeviceId, _: &str) -> trail_instance::Instan
 }
 
 struct Control {
+    _usage: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
     application: trail_instance::InstanceApplication,
     run: Arc<Active>,
 }

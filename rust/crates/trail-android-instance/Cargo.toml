@@ -39,12 +39,6 @@ uuid.workspace = true
 [target.'cfg(unix)'.dependencies]
 rustix = {version="1",features=["fs"]}
 
-[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
-flate2 = "1"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "macos-system-configuration"] }
-tar = { version = "0.4", default-features = false }
-tempfile.workspace = true
-
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

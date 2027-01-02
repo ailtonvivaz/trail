@@ -2,8 +2,6 @@
 mod audio;
 mod camera;
 mod channel;
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-mod distribution;
 mod drawing;
 mod fold;
 mod gestures;
@@ -41,8 +39,7 @@ static LOG: Logger = Logger::new(Area::Runtime, "android-instance");
 pub struct AndroidInstanceEngine {
     package: Package,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    managed: Option<PathBuf>,
-    usage: Arc<tokio::sync::RwLock<()>>,
+    managed: Option<trail_instance::packages::EnginePackage>,
     directory: PathBuf,
     clock: SharedClock,
 }
@@ -53,10 +50,18 @@ impl AndroidInstanceEngine {
             package: Package::configured(),
             directory,
             clock,
-            usage: Default::default(),
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             managed: None,
         }
+    }
+
+    /// Keeps an engine that Trail installed in place while an app uses it.
+    async fn lease(&self) -> Option<tokio::sync::OwnedRwLockReadGuard<()>> {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(package) = &self.managed {
+            return Some(package.lease().await);
+        }
+        None
     }
 }
 
@@ -85,7 +90,7 @@ impl InstanceEngine for AndroidInstanceEngine {
                 "Android app instances run without internet on this computer, where nothing keeps a connected app away from your files.",
             ));
         }
-        let usage = self.usage.clone().read_owned().await;
+        let usage = self.lease().await;
         let engine = self.package.clone();
         let file = trail_instance::owner_file(&self.directory, id)?;
         let recovery = file.clone();
@@ -105,8 +110,8 @@ impl InstanceEngine for AndroidInstanceEngine {
             Ok(running) => running,
             Err(error) => {
                 LOG.debug("Rolling back Android startup", &[("error.code", LogValue::public(error.code))]);
-                lifecycle::recover(recovery, self.clock.clone()).await?;
-                return Err(error);
+                let rollback = lifecycle::recover(recovery, self.clock.clone()).await;
+                return Err(trail_instance::rolled_back(error, rollback));
             }
         };
         let fold = options.foldable.then(|| Arc::new(fold::Profile::new(self.clock.clone())));
@@ -156,15 +161,15 @@ impl InstanceEngine for AndroidInstanceEngine {
             }),
             Err(error) => {
                 LOG.debug("Rolling back Android admission", &[("error.code", LogValue::public(error.code))]);
-                running.discard().await?;
-                Err(error)
+                let rollback = running.discard().await;
+                Err(trail_instance::rolled_back(error, rollback))
             }
         }
     }
 }
 
 struct Control {
-    _usage: tokio::sync::OwnedRwLockReadGuard<()>,
+    _usage: Option<tokio::sync::OwnedRwLockReadGuard<()>>,
     drawing: Arc<trail_instance::Drawing>,
     clock: SharedClock,
     application: trail_instance::InstanceApplication,
