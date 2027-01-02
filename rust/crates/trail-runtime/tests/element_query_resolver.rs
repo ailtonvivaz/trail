@@ -682,3 +682,28 @@ fn a_target_behind_a_system_dialog_is_a_system_overlay_not_a_miss() {
     let error = refused(&by_id("permissions.refresh"), &snapshot(&allow));
     assert_eq!(error.code, TrailErrorCode::TargetNotFound);
 }
+
+#[test]
+fn a_cover_that_stays_holds_no_touch_after_a_while() {
+    let cover = |width| ElementSignature {
+        role: PerceptionRole::Other,
+        platform_role: "AXGroup".to_owned(),
+        accessibility_identifier: None,
+        label: None,
+        value: None,
+        frame_in_screen_points: ScreenRect::new(0.0, 0.0, width, 800.0).unwrap(),
+    };
+    let ceiling = ScreenCoverAge::CEILING_NANOSECONDS;
+    let mut age = ScreenCoverAge::default();
+    assert!(age.holds(&cover(400.0), 100));
+    assert!(age.holds(&cover(400.0), 99 + ceiling));
+    assert!(!age.holds(&cover(400.0), 100 + ceiling));
+    // The next touch does not wait for the same cover again.
+    assert!(!age.holds(&cover(400.0), 100 + 10 * ceiling));
+    // Another cover, and the same one after it left or the app started again, is new.
+    assert!(age.holds(&cover(401.0), 100 + 10 * ceiling));
+    assert!(age.holds(&cover(400.0), 100 + 11 * ceiling));
+    assert!(!age.holds(&cover(400.0), 100 + 12 * ceiling));
+    age.clear();
+    assert!(age.holds(&cover(400.0), 100 + 12 * ceiling));
+}
