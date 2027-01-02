@@ -17,7 +17,12 @@ final class PlatformSetupController {
     }
 
     /// The last value the daemon pushed; nil until the first one arrives.
+    /// Its jobs are the platforms' own; an engine's job is in `engineJobs`.
     private(set) var snapshot: TrailPlatformSetupSnapshot?
+    /// The last job that installed or removed each platform's app instance engine.
+    private(set) var engineJobs: [DevicePlatform: TrailPlatformSetupJob] = [:]
+    /// As `notices`, next to the engine's row.
+    private(set) var engineNotices: [DevicePlatform: LocalizedStringResource] = [:]
     /// A failed action, shown next to the platform's row for a few seconds (a small failure is a
     /// notice, never an alert).
     private(set) var notices: [DevicePlatform: LocalizedStringResource] = [:]
@@ -29,6 +34,7 @@ final class PlatformSetupController {
     private let service: (any DesktopPlatformSetupServicing)?
     private var follow: Task<Void, Never>?
     private var noticeTasks: [DevicePlatform: Task<Void, Never>] = [:]
+    private var engineNoticeTasks: [DevicePlatform: Task<Void, Never>] = [:]
 
     init(service: (any DesktopPlatformSetupServicing)? = nil) {
         self.service = service
@@ -38,6 +44,16 @@ final class PlatformSetupController {
 
     func entry(for platform: DevicePlatform) -> TrailPlatformSetupEntry? {
         snapshot?.platforms.first { $0.platform == platform }
+    }
+
+    /// The platform's app instance engine; nil when this Mac cannot run one.
+    func engine(for platform: DevicePlatform) -> InstanceEngine? {
+        InstanceEngine(entry: entry(for: platform), job: engineJobs[platform])
+    }
+
+    /// An engine that is installed or on its way: app instances need nothing else from the platform.
+    var hasStartedEngine: Bool {
+        DevicePlatform.allCases.contains { engine(for: $0)?.hasStarted == true }
     }
 
     func progress(for platform: DevicePlatform) -> Progress? {
@@ -70,7 +86,8 @@ final class PlatformSetupController {
         }
     }
 
-    private func apply(_ snapshot: TrailPlatformSetupSnapshot) {
+    func apply(_ pushed: TrailPlatformSetupSnapshot) {
+        let snapshot = separatingEngineJobs(pushed)
         for entry in snapshot.platforms {
             // No live job: nothing to keep. Between downloads of a live job the floor stays.
             guard let job = entry.job, job.outcome == nil else {
@@ -90,6 +107,25 @@ final class PlatformSetupController {
             }
         }
         self.snapshot = snapshot
+    }
+
+    /// A component's job says nothing about the platform's simulator or emulator, so it leaves the entry.
+    private func separatingEngineJobs(_ pushed: TrailPlatformSetupSnapshot) -> TrailPlatformSetupSnapshot {
+        var snapshot = pushed
+        for index in snapshot.platforms.indices {
+            let platform = snapshot.platforms[index].platform
+            guard let job = snapshot.platforms[index].job, job.component == InstanceEngine.component else {
+                engineJobs[platform] = nil
+                continue
+            }
+            if case .failed? = job.outcome, job.steps == [.remove],
+               let running = engineJobs[platform], running.id == job.id, running.outcome == nil {
+                showEngineNotice("instance_engine.failed.remove", for: platform)
+            }
+            engineJobs[platform] = job
+            snapshot.platforms[index].job = nil
+        }
+        return snapshot
     }
 
     // MARK: Actions
@@ -183,6 +219,52 @@ final class PlatformSetupController {
         }
     }
 
+    // MARK: App instance engine
+
+    /// Installs or updates the engine. Accepting the license it showed is the consent.
+    func installEngine(_ platform: DevicePlatform) {
+        guard let service, let license = engine(for: platform)?.distribution?.licenseID else { return }
+        changeEngine(platform, action: "install", failure: Self.startFailureNotice) {
+            try await service.startPlatformSetup(
+                platform: platform, acceptedLicenses: [license], components: [InstanceEngine.component]
+            )
+        }
+    }
+
+    func removeEngine(_ platform: DevicePlatform) {
+        guard let service else { return }
+        changeEngine(platform, action: "remove", failure: Self.startFailureNotice) {
+            try await service.removePlatformComponent(platform: platform, component: InstanceEngine.component)
+        }
+    }
+
+    func cancelEngine(_ platform: DevicePlatform) {
+        guard let service else { return }
+        changeEngine(platform, action: "cancel", failure: { _ in "platform_setup.error.cancel" }) {
+            try await service.cancelPlatformSetup(platform: platform)
+        }
+    }
+
+    private func changeEngine(
+        _ platform: DevicePlatform, action: StaticString, failure: @escaping (any Error) -> LocalizedStringResource,
+        _ change: @escaping () async throws -> Void
+    ) {
+        engineNoticeTasks[platform]?.cancel()
+        engineNotices[platform] = nil
+        Task {
+            do {
+                try await change()
+            } catch is CancellationError {
+                DesktopLog.runtime.debug("App instance engine \(action, privacy: .public) cancelled")
+            } catch {
+                DesktopLog.runtime.debug(
+                    "App instance engine \(action, privacy: .public) failed platform=\(platform, privacy: .public) code=\(error: error)"
+                )
+                showEngineNotice(failure(error), for: platform)
+            }
+        }
+    }
+
     /// Asks the daemon to detect again (the app became active): the answer arrives on the topic.
     func detect() {
         guard let service else { return }
@@ -220,6 +302,16 @@ final class PlatformSetupController {
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled else { return }
             self?.notices[platform] = nil
+        }
+    }
+
+    private func showEngineNotice(_ notice: LocalizedStringResource, for platform: DevicePlatform) {
+        engineNotices[platform] = notice
+        engineNoticeTasks[platform]?.cancel()
+        engineNoticeTasks[platform] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.engineNotices[platform] = nil
         }
     }
 

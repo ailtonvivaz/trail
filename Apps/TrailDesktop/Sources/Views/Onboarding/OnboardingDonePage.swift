@@ -76,7 +76,8 @@ struct OnboardingDonePage: View {
 
     private var cards: [OnboardingPresentation.DoneCard] {
         OnboardingPresentation.doneCards(
-            snapshot: setup.snapshot, progress: { setup.progress(for: $0) }, skipped: controller.skipped,
+            snapshot: setup.snapshot, progress: { setup.progress(for: $0) },
+            engine: { setup.engine(for: $0) }, skipped: controller.skipped,
             phone: state.onboardingPhone, devices: state.devices, agents: state.settings.agentSnapshots
         )
     }
@@ -86,11 +87,11 @@ struct OnboardingDonePage: View {
     @ViewBuilder
     private func card(_ card: OnboardingPresentation.DoneCard) -> some View {
         switch card {
-        case let .platform(platform, deviceCount, physicalCount, platformState):
+        case let .platform(platform, deviceCount, physicalCount, instances, platformState):
             tile(
                 symbol: platform == .ios ? "trail.iphone" : "trail.android-phone",
                 title: Text(platform == .ios ? "settings.platforms.ios" : "settings.platforms.android"),
-                caption: platformCaption(platform, deviceCount: deviceCount, physicalCount: physicalCount)
+                caption: platformCaption(platform, deviceCount: deviceCount, physicalCount: physicalCount, instances: instances)
             ) { platformStatus(platform, platformState) }
         case let .agents(connected):
             tile(
@@ -112,7 +113,9 @@ struct OnboardingDonePage: View {
 
     /// Counts only, joined as a list ("2 emulators and 1 device"): many devices never grow the card.
     /// No count while the first simulator is still on its way ("0 simulators" says nothing).
-    private func platformCaption(_ platform: DevicePlatform, deviceCount: Int, physicalCount: Int) -> Text? {
+    private func platformCaption(
+        _ platform: DevicePlatform, deviceCount: Int, physicalCount: Int, instances: Bool
+    ) -> Text? {
         var parts: [String] = []
         if deviceCount > 0 {
             parts.append(
@@ -122,6 +125,7 @@ struct OnboardingDonePage: View {
             )
         }
         if physicalCount > 0 { parts.append(String(localized: "onboarding.done.device_count \(physicalCount)")) }
+        if instances { parts.append(String(localized: "instance_engine.title")) }
         return parts.isEmpty ? nil : Text(verbatim: parts.formatted(.list(type: .and)))
     }
 

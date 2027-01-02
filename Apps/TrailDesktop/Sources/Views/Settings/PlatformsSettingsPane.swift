@@ -178,6 +178,8 @@ struct PlatformsSettingsPane: View {
                 MicrophoneDriverRow(controller: state.microphoneDriver)
             }
 
+            InstanceEngineRow(controller: state.platformSetup, platform: isIOS ? .ios : .android)
+
             if let skew = probe.toolchain?.payloadSkew {
                 SettingsCommandRow(
                     icon: "trail.warning-fill",

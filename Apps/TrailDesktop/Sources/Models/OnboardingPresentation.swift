@@ -36,12 +36,13 @@ struct OnboardingPresentation: Equatable {
     // MARK: This Mac
 
     /// The person has started something on This Mac: a platform (not skipped) that is ready or has a
-    /// setup job running, or a device on a cable that is ready. Continue waits for this, never for a
-    /// download to end.
+    /// setup job running, a device on a cable that is ready, or an app instance engine installed or on
+    /// its way. Continue waits for this, never for a download to end.
     static func hasStarted(
-        snapshot: TrailPlatformSetupSnapshot?, skipped: Set<DevicePlatform> = [], physicalReady: Bool = false
+        snapshot: TrailPlatformSetupSnapshot?, skipped: Set<DevicePlatform> = [], physicalReady: Bool = false,
+        engineStarted: Bool = false
     ) -> Bool {
-        if physicalReady { return true }
+        if physicalReady || engineStarted { return true }
         return (snapshot?.platforms ?? []).contains { entry in
             guard !skipped.contains(entry.platform) else { return false }
             return entry.status == .ready || isLive(entry)
@@ -145,14 +146,15 @@ struct OnboardingPresentation: Equatable {
         /// `deviceCount`: the usable simulators or emulators of the platform (physical ones excluded),
         /// 0 when the platform itself is not active. `physicalCount`: the device on the cable that the
         /// card on This Mac calls ready (0 or 1). `state`: the platform's own status, or `.ready` when
-        /// only the device on the cable made the card.
-        case platform(DevicePlatform, deviceCount: Int, physicalCount: Int, state: PlatformState)
+        /// only the device on the cable or the app instances made the card. `instances`: the platform's
+        /// app instance engine is installed or on its way.
+        case platform(DevicePlatform, deviceCount: Int, physicalCount: Int, instances: Bool = false, state: PlatformState)
         /// Shown when an agent was found; `connected` may be empty.
         case agents(connected: [DesktopAgentKind])
 
         var id: String {
             switch self {
-            case let .platform(platform, _, _, _): "platform.\(platform.rawValue)"
+            case let .platform(platform, _, _, _, _): "platform.\(platform.rawValue)"
             case .agents: "agents"
             }
         }
@@ -163,6 +165,7 @@ struct OnboardingPresentation: Equatable {
     static func doneCards(
         snapshot: TrailPlatformSetupSnapshot?,
         progress: (DevicePlatform) -> PlatformSetupController.Progress? = { _ in nil },
+        engine: (DevicePlatform) -> InstanceEngine? = { _ in nil },
         skipped: Set<DevicePlatform> = [],
         phone: OnboardingPhoneCard,
         devices: [DesktopDevice],
@@ -185,11 +188,16 @@ struct OnboardingPresentation: Equatable {
                     active = .failed
                 }
             }
-            guard active != nil || physical > 0 else { return nil }
+            let engine = engine(platform)
+            let instances = engine?.hasStarted == true
+            guard active != nil || physical > 0 || instances else { return nil }
             // Usable ones only: a simulator whose runtime is missing is on the list but opens nothing.
             let count = active == nil ? 0
                 : devices.filter { $0.platform == platform.desktopPlatform && !$0.isPhysical && Self.isAvailable($0) }.count
-            return .platform(platform, deviceCount: count, physicalCount: physical, state: active ?? .ready)
+            let alone: DoneCard.PlatformState = physical == 0 && engine?.isArriving == true ? .downloading(fraction: nil) : .ready
+            return .platform(
+                platform, deviceCount: count, physicalCount: physical, instances: instances, state: active ?? alone
+            )
         }
         if agentsDetected(in: agents) {
             cards.append(.agents(connected: agents.filter { $0.isDetected && $0.isConnected }.map(\.agent)))

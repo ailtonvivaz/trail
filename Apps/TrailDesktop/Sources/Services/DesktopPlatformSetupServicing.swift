@@ -20,6 +20,8 @@ protocol DesktopPlatformSetupServicing: Sendable {
         acceptedLicenses: [String]
     ) async throws
     func cancelPlatformSetup(platform: DevicePlatform) async throws
+    /// Removes an optional component Trail installed (the confirmation is the consent).
+    func removePlatformComponent(platform: DevicePlatform, component: String) async throws
     /// Detects every platform again now; the answer arrives on the topic.
     func detectPlatformSetup() async throws
     func platformSetupLicenseText(platform: DevicePlatform, id: String) async throws -> String
@@ -63,6 +65,10 @@ extension TrailDesktopService: DesktopPlatformSetupServicing {
 
     func cancelPlatformSetup(platform: DevicePlatform) async throws {
         try await client.cancelPlatformSetup(platform: platform)
+    }
+
+    func removePlatformComponent(platform: DevicePlatform, component: String) async throws {
+        try await client.removePlatformComponent(platform: platform, component: component, confirm: true)
     }
 
     func detectPlatformSetup() async throws {

@@ -9,21 +9,40 @@ struct PlatformLicenseSheet: View {
     let controller: PlatformSetupController
     let platform: DevicePlatform
     let licenseIDs: [String]
+    /// A product of its own (an app instance engine) instead of the Android SDK's packages.
+    var package: Package?
     var onAccept: (@MainActor () -> Void)?
+
+    struct Package {
+        /// The product's name and the `owner/project` it is released from: data, never translated.
+        var name: String
+        var repository: String?
+    }
 
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("platform_setup.license.title")
-                .font(.headline)
-                .padding()
+            VStack(spacing: 8) {
+                if let package {
+                    Text(verbatim: "\(package.name) · Apache License 2.0").font(.headline)
+                    if let repository = package.repository {
+                        Text("instance_engine.license.source \(package.name) \(repository)")
+                            .font(.callout)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } else {
+                    Text("platform_setup.license.title").font(.headline)
+                }
+            }
+            .padding()
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     ForEach(licenseIDs, id: \.self) { id in
                         VStack(alignment: .leading, spacing: 8) {
-                            licenseTitle(id).font(.subheadline.weight(.semibold))
+                            if package == nil { licenseTitle(id).font(.subheadline.weight(.semibold)) }
                             licenseText(id)
                         }
                     }
