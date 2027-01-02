@@ -106,23 +106,45 @@ struct Channel<'a> {
     control: &'a dyn InstanceControl,
     clock: &'a SharedClock,
     losses: usize,
-    reattached_at: u64,
+    opened_at: u64,
+    /// The channel in use sent a picture. Without this an encoder that never draws could be
+    /// restored forever.
+    delivered: bool,
 }
 
 impl<'a> Channel<'a> {
     fn new(control: &'a dyn InstanceControl, clock: &'a SharedClock) -> Self {
-        Self { control, clock, losses: 0, reattached_at: 0 }
+        Self { control, clock, losses: 0, opened_at: clock.now(), delivered: false }
+    }
+
+    fn opened(&mut self) {
+        self.opened_at = self.clock.now();
+        self.delivered = false;
+    }
+
+    /// The channel in use ended. A still screen sends no second picture, so what earns the
+    /// attempts back is how long the channel lasted, not when a picture came.
+    fn closed(&mut self) {
+        if self.delivered && self.clock.now().saturating_sub(self.opened_at) >= STABLE_NANOSECONDS {
+            self.losses = 0;
+        }
+        self.delivered = false;
     }
 
     async fn open(&mut self) -> TrailResult<Box<dyn Video>> {
+        self.closed();
         match self.control.video().await {
             Err(error) => self.reopen(error).await,
-            source => source,
+            Ok(source) => {
+                self.opened();
+                Ok(source)
+            }
         }
     }
 
     /// The caller has already dropped the channel that failed with `error`.
     async fn reopen(&mut self, mut error: TrailError) -> TrailResult<Box<dyn Video>> {
+        self.closed();
         loop {
             let lost = matches!(error.detail_value("reason"), Some("instance_disconnected" | "engine_busy"));
             if !lost || self.control.ended().is_cancelled() {
@@ -139,17 +161,11 @@ impl<'a> Channel<'a> {
             }
             match self.control.video().await {
                 Ok(source) => {
-                    self.reattached_at = self.clock.now();
+                    self.opened();
                     return Ok(source);
                 }
                 Err(next) => error = next,
             }
-        }
-    }
-
-    fn received(&mut self, now: u64) {
-        if now.saturating_sub(self.reattached_at) >= STABLE_NANOSECONDS {
-            self.losses = 0;
         }
     }
 }
@@ -214,7 +230,7 @@ pub(super) async fn produce(
         let changed = encoder.current.as_ref().map(|value| value.0) != Some(viewport);
         let stamp = clock.now();
         let chunks = encoder.encode(frame, stamp)?;
-        channel.received(stamp);
+        channel.delivered = true;
         if changed {
             geometry.record_frame(viewport);
         }

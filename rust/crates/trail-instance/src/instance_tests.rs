@@ -896,3 +896,38 @@ async fn a_closed_video_channel_rejoins_without_retiring_the_app_or_replaying_in
         assert!(!engine.video_open.load(Ordering::SeqCst));
     }
 }
+
+#[tokio::test]
+async fn a_still_screen_survives_any_number_of_losses_far_apart_but_not_a_burst() {
+    use crate::hub::{Consumer, Hub};
+    use trail_stream::{ScreenStreamChunkKind as Kind, ScreenStreamEvent};
+
+    let (engine, _) = host();
+    let ended = CancellationToken::new();
+    let control = Arc::new(Control { metro: false, engine: engine.clone(), ended: ended.clone() });
+    let clock = Arc::new(FakeRuntimeClock::new(1));
+    let hub = Hub::new(Default::default());
+    let sub =
+        hub.subscribe(Consumer::Mirror, control, ended.child_token(), clock.clone(), Arc::default()).await.unwrap();
+    let read = || tokio::time::timeout(std::time::Duration::from_secs(2), sub.next());
+    // Each channel sends its first picture and nothing else, as a screen where nothing moves.
+    for channel in 1..=8 {
+        for kind in [Kind::Configuration, Kind::Keyframe] {
+            let Some(ScreenStreamEvent::Chunk(chunk)) = read().await.unwrap().unwrap() else { panic!("picture") };
+            assert_eq!(chunk.kind, kind, "{channel}");
+        }
+        assert_eq!(engine.video_count.load(Ordering::SeqCst), channel);
+        clock.advance_by(6_000_000_000);
+        // The last one is lost with every channel after it.
+        engine.video_disconnects.store(if channel == 8 { 9 } else { 1 }, Ordering::SeqCst);
+        engine.next_picture.notify_one();
+    }
+    let now = trail_base::RuntimeClock::now(clock.as_ref());
+    for deadline in [250_000_000, 750_000_000, 1_750_000_000] {
+        clock.advance_to_sleep_until(now + deadline).await;
+    }
+    let error = read().await.unwrap().unwrap_err().error;
+    assert_eq!(error.detail_value("reason"), Some("instance_video_interrupted"));
+    sub.cancel();
+    hub.stop().await;
+}
