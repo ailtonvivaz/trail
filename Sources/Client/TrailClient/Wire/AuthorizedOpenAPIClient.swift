@@ -4570,17 +4570,15 @@ struct OpenAPIWireClient: TrailClientWire, WireResponseValidating {
     func submitNearbyPairing(
         deviceName: String,
         deviceModel: String,
-        signingRequestDER: Data
+        signingRequestDER: Data,
+        codeProof: String
     ) async throws -> TrailNearbyPairingTicket {
         try await core.submitNearbyPairing(
             deviceName: deviceName,
             deviceModel: deviceModel,
-            signingRequestDER: signingRequestDER
+            signingRequestDER: signingRequestDER,
+            codeProof: codeProof
         )
-    }
-
-    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws {
-        try await core.revealNearbyPairing(requestID: requestID, deviceNonce: deviceNonce)
     }
 
     func updateNearbyPairing(

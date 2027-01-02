@@ -71,7 +71,6 @@ class ImpactTests(unittest.TestCase):
             ("skills/trail/SKILL.md", ci.plan(["tests", "rust"], "TrailAgentSetupTests")),
             ("Tests/Client/TrailClientTests/Other.swift", ci.plan(["tests"], "TrailClientTests")),
             ("Tests/Support/Support/Fake.swift", ci.plan(["tests"], "TrailClientTests TrailInstallationTests")),
-            ("Tests/Support/pairing-sas-vectors.json", ci.plan(["tests", "rust"], "TrailClientTests")),
             ("Tests/Media/TrailMediaTests/Fixtures/a.md", ci.plan(["tests"], "TrailMediaTests")),
             ("Sources/Client/TrailClient/Models/TrailClientModels.swift",
              ci.plan(["repository", "tests"], "TrailAppUITests TrailClientTests TrailMirrorTests")),

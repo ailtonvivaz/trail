@@ -4691,7 +4691,7 @@ paths:
     post:
       operationId: submitNearbyPairing
       description: >-
-        Remote listener only, without a client certificate. Requires protocol 0.12 or later and `codeEntry: true` on both sides. Incompatible requests fail before a prompt. Step 1 of nearby pairing (no QR): a device that found this Mac on the local network asks to pair with a certificate signing request. The Mac draws its nonce and answers with a commitment to it (`SHA-256("trail.pair.commit.v1" ‖ fp ‖ kh ‖ Nm)`, `fp` the authority fingerprint's 32 raw bytes, `kh` the SHA-256 of the request key's SubjectPublicKeyInfo). One nearby request at a time (`pairing_nearby_busy`), three per source address every ten minutes, paused after three refusals or expirations in a row (`pairing_nearby_paused`), and only while an approver is present (`pairing_no_approver`). Errors carry `reason` in the details.
+        Remote listener only, without a client certificate. Requires protocol 0.12 or later and the same `codeProof` on both sides; anything else is `pairing_nearby_unsupported` before a prompt. A device that found this Mac on the local network asks to pair (no QR) with a certificate signing request. The Mac draws six random digits, which only its approval window shows, and the request waits 120 seconds for the person. The device never sends the digits: both sides prove they know them through `/v0/remote-nearby-pairing-updates`. One nearby request at a time (`pairing_nearby_busy`), three per source address every ten minutes, paused after three refusals or expirations in a row (`pairing_nearby_paused`), and only while an approver is present (`pairing_no_approver`). Errors carry `reason` in the details.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -4702,7 +4702,7 @@ paths:
               $ref: "#/components/schemas/RemoteNearbyPairingSubmission"
       responses:
         "200":
-          description: The request to follow and the Mac's commitment.
+          description: The request to follow.
           headers:
             X-Trail-Protocol-Version:
               $ref: "#/components/headers/ProtocolVersionHeader"
@@ -4712,39 +4712,18 @@ paths:
                 $ref: "#/components/schemas/RemoteNearbyPairingTicket"
         default:
           $ref: "#/components/responses/ErrorResponse"
-  /v0/remote-nearby-pairing-reveals:
-    post:
-      operationId: revealNearbyPairing
-      description: >-
-        Remote listener only, without a client certificate. Requires protocol 0.12 or later. Step 2 of nearby pairing: the device sends its nonce. The Mac keeps its own nonce private until verification succeeds. One reveal per request, within 30 seconds of the request; a second one is `forbidden`. The request then waits for the person at the Mac (120 seconds), who shows the six-digit code for entry on the device and can refuse at any time. Verification does not extend this deadline.
-      parameters:
-        - $ref: "#/components/parameters/ProtocolVersionHeader"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RemoteNearbyPairingReveal"
-      responses:
-        "200":
-          description: The device nonce was accepted.
-          headers:
-            X-Trail-Protocol-Version:
-              $ref: "#/components/headers/ProtocolVersionHeader"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RemoteNearbyPairingRevealed"
-        default:
-          $ref: "#/components/responses/ErrorResponse"
   /v0/remote-nearby-pairing-updates:
     post:
       operationId: updateNearbyPairing
       description: >-
         Remote listener only, protocol 0.12 or later. The device follows its own nearby request by ID.
         status returns immediately. wait subscribes until shown, verification or the decision changes.
-        verify accepts one explicit entry after the Mac shows the prompt. Three incorrect entries end the request.
-        Only successful verification releases the Mac nonce for the device to check the commitment and entered digits.
+        begin starts one attempt at the code after the Mac shows it: `proof` is the device's first message, and
+        the answer carries the Mac's `proof` and the `attempt` number. Each begin spends one of three attempts, even
+        if it is abandoned, and ends the attempt before it.
+        finish sends the device's `proof` for that attempt, only after the device checked the Mac's. The Mac checks it and
+        sets `codeVerified`. reject says the Mac's proof did not match the entered digits.
+        The proof binds the Mac's TLS authority, the device's key, the request and the attempt.
         cancel ends an undecided request or returns its final outcome. No operation here grants access.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
@@ -6362,7 +6341,7 @@ components:
           description: An approver already put this request in front of the person at the Mac (`/v0/remote-pairing-shown-marks`).
         codeVerified:
           type: boolean
-          description: True only after the nearby device supplied the code for this request.
+          description: True only after the nearby device proved it knows this request's code.
     RemoteClient:
       type: object
       additionalProperties: false
@@ -6441,8 +6420,7 @@ components:
         requestId: { type: string }
         state:
           type: string
-          enum: [awaitingReveal, pending, allowed, refused, expired]
-          description: '`awaitingReveal` is a nearby request that waits for the device nonce.'
+          enum: [pending, allowed, refused, expired]
         shown:
           type: boolean
           description: >-
@@ -6459,9 +6437,12 @@ components:
         attemptsExhausted:
           type: boolean
           description: Whether verification exhausted the nearby request's entry budget.
-        macNonce:
+        attempt:
+          type: integer
+          description: Only in the answer to begin. The attempt that finish or reject names.
+        proof:
           type: string
-          description: Only in updateNearbyPairing for verified pending or allowed requests. In base64, 32 bytes.
+          description: Only in the answer to begin. The Mac's proof that it knows the code, in base64.
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     RemoteClientCertificate:
@@ -6485,46 +6466,27 @@ components:
         signingRequest:
           type: string
           description: The device's PKCS#10 certificate signing request (P-256), DER in base64.
+        codeProof:
+          type: string
+          description: The proof of the code the device speaks. Must be the Mac's own; the digits are never sent.
         codeEntry:
           type: boolean
-          description: Must be true for nearby pairing. Omitted by clients that only support comparison.
+          description: Read only to refuse, with `pairing_nearby_unsupported`, a client that would send the digits.
     RemoteNearbyPairingTicket:
       type: object
       additionalProperties: false
-      required: [requestId, daemonId, macName, commitment, expiresAt, metadata]
+      required: [requestId, daemonId, macName, expiresAt, metadata]
       properties:
         requestId: { type: string }
         daemonId: { type: string }
         macName: { type: string }
-        commitment:
-          type: string
-          description: The Mac's commitment to its nonce, 32 bytes in base64.
         expiresAt:
           type: string
           format: date-time
-          description: When the request expires if the device has not revealed its nonce.
-        codeEntry:
-          type: boolean
-          description: Must be true before the device sends its nonce.
-        metadata:
-          $ref: "#/components/schemas/ResponseMetadata"
-    RemoteNearbyPairingReveal:
-      type: object
-      additionalProperties: false
-      required: [requestId, deviceNonce]
-      properties:
-        requestId: { type: string, minLength: 1 }
-        deviceNonce:
+          description: When the request expires. Nothing extends it.
+        codeProof:
           type: string
-          description: The device's 32 random bytes, in base64.
-    RemoteNearbyPairingRevealed:
-      type: object
-      additionalProperties: false
-      required: [metadata]
-      properties:
-        macNonce:
-          type: string
-          description: Legacy comparison response only. Absent when using code entry.
+          description: The proof of the code the Mac speaks. The device stops when it is absent or not its own.
         metadata:
           $ref: "#/components/schemas/ResponseMetadata"
     RemoteNearbyPairingUpdate:
@@ -6535,11 +6497,13 @@ components:
         requestId: { type: string, minLength: 1 }
         operation:
           type: string
-          enum: [verify, cancel, wait, status]
-        code:
+          enum: [begin, finish, reject, cancel, wait, status]
+        proof:
           type: string
-          pattern: "^[0-9]{6}$"
-          description: Required for verify only. Never include in diagnostics.
+          description: Required for begin and finish only. The device's message, in base64. Never the digits.
+        attempt:
+          type: integer
+          description: Required for finish and reject only. The number begin answered.
         afterShown: { type: boolean, description: Required for wait only. }
         afterVerified: { type: boolean, description: Required for wait only. }
     ClientKind:

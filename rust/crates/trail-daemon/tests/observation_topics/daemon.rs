@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use trail_base::TrailErrorCode;
 use trail_daemon::infrastructure::{RemoteRequestSecurityPolicy, WebMirrorRequestSecurityPolicy};
 use trail_daemon::observations::ObservationKey;
-use trail_remote::testing::TestDeviceKey;
-use trail_remote::{RemotePairingSecretKind, TrailRemotePairingSAS};
+use trail_remote::testing::{TestDeviceKey, enter_code};
+use trail_remote::{RemotePairingSecretKind, TrailRemotePairingKey};
 
 use crate::observation_topics::support::{Daemon, owner};
 
@@ -114,7 +114,6 @@ async fn remote_access_pushes_nearby_progress_without_marking_shown_or_sending_c
         .await
         .unwrap();
     let id = &ticket.request.request_id;
-    service.reveal_nearby_pairing(id, &TrailRemotePairingSAS::make_nonce().unwrap(), service.now()).await.unwrap();
     let pending = subscription.next_where(|value| value["pendingRequests"][0]["requestId"] == id.as_str()).await;
     assert_eq!(pending["pendingRequests"][0]["shown"], false);
     assert_eq!(pending["pendingRequests"][0]["confirmationCode"], "");
@@ -122,7 +121,9 @@ async fn remote_access_pushes_nearby_progress_without_marking_shown_or_sending_c
 
     let shown = service.mark_pairing_shown(id, service.now()).await.unwrap();
     assert_eq!(subscription.next().await["pendingRequests"][0]["shown"], true);
-    service.pairing().verify_nearby(id, &shown.pending_requests[0].confirmation_code, service.now()).unwrap();
+    let authority = TrailRemotePairingKey::bytes(&shown.fingerprint).unwrap().try_into().unwrap();
+    let code = &shown.pending_requests[0].confirmation_code;
+    enter_code(service.pairing(), id, &key, &authority, code, service.now()).unwrap();
     let verified = subscription.next().await;
     assert_eq!(verified["pendingRequests"][0]["codeVerified"], true);
     assert_eq!(verified["pendingRequests"][0]["confirmationCode"], "");

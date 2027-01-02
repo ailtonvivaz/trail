@@ -20,6 +20,7 @@ testing = []
 trail-base.workspace = true
 trail-host.workspace = true
 trail-logging.workspace = true
+trail-pairing-proof.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 thiserror.workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "trail-pairing-proof-c"
+description = "The device's half of the nearby pairing proof as a C library, for the mobile apps."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+# One program for every file of tests/: see tests/suite.rs.
+autotests = false
+
+[lib]
+name = "trail_pairing_proof_c"
+# The apps link the archive; the tests, the Rust library.
+crate-type = ["staticlib", "rlib"]
+# No examples in its documentation: nothing to run.
+doctest = false
+
+[[test]]
+name = "suite"
+path = "tests/suite.rs"
+
+[dependencies]
+trail-pairing-proof.workspace = true
+
+[dev-dependencies]
+trail-test-features.workspace = true
+
+[lints]
+workspace = true

@@ -136,9 +136,6 @@ def select(paths, graph=None):
             # Embedded by the CLI and MCP server, and by the installer of Trail Desktop.
             jobs.add("rust")
             seeds.add("TrailAgentSetupTests")
-        elif path == "Tests/Support/pairing-sas-vectors.json":
-            jobs.add("rust")
-            seeds.add("TrailClientTests")
         elif path.startswith(RUST_INPUTS):
             jobs.update(("rust", "tools", "repository"))
             if path.startswith("rust/crates/trail-icons/"):

@@ -6,45 +6,64 @@ import TrailCoreAPI
 @Suite("Nearby pairing wire")
 struct TrailNearbyPairingWireTests {
     typealias Outcome = Components.Schemas.RemotePairingOutcome
-    private static let nonce = Data(repeating: 7, count: 32)
+    private static let proof = "proof-v1"
 
-    @Test("The computer must agree to both the protocol and code entry", arguments: [
+    @Test("The computer must agree to both the protocol and the proof of the code", arguments: [
         (TrailProtocolVersion.current, nil),
-        (.current, false),
-        (.init(major: 0, minor: 11), true),
-    ] as [(TrailProtocolVersion, Bool?)])
-    func incompatibleTicket(version: TrailProtocolVersion, support: Bool?) async {
+        (.current, "another-proof"),
+        (.init(major: 0, minor: 11), "proof-v1"),
+    ] as [(TrailProtocolVersion, String?)])
+    func incompatibleTicket(version: TrailProtocolVersion, support: String?) async {
         let api = NearbyAPI(ticketVersion: version, support: support)
         let failure = await #expect(throws: TrailClientError.self) {
             _ = try await CoreOpenAPIWire(api: api).submitNearbyPairing(
-                deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1])
+                deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1]), codeProof: Self.proof
             )
         }
         #expect(failure?.details == [.init(key: "reason", value: "pairing_nearby_unsupported")])
         #expect(await api.submission == Components.Schemas.RemoteNearbyPairingSubmission(
-            deviceName: "Tablet", deviceModel: "iPad", signingRequest: "AQ==", codeEntry: true
+            deviceName: "Tablet", deviceModel: "iPad", signingRequest: "AQ==", codeProof: Self.proof
         ))
     }
 
-    @Test("A current ticket with explicit code entry starts nearby pairing")
+    @Test("A current ticket with the same proof starts nearby pairing")
     func compatibleTicket() async throws {
         let ticket = try await CoreOpenAPIWire(api: NearbyAPI()).submitNearbyPairing(
-            deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1])
+            deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1]), codeProof: Self.proof
         )
         #expect(ticket == TrailNearbyPairingTicket(
-            requestID: "r", daemonID: "d", macName: "Mac", commitment: Data(repeating: 1, count: 32),
-            expiresAt: Date(timeIntervalSinceReferenceDate: 1)
+            requestID: "r", daemonID: "d", macName: "Mac", expiresAt: Date(timeIntervalSinceReferenceDate: 1)
         ))
     }
 
-    @Test("A comparison-only reveal is refused before entry")
-    func earlyNonce() async {
-        let failure = await #expect(throws: TrailClientError.self) {
-            try await CoreOpenAPIWire(api: NearbyAPI()).revealNearbyPairing(
-                requestID: "r", deviceNonce: Self.nonce
+    @Test("Cancelling while the computer answers still returns the ticket that closes the request")
+    func cancelledSubmission() async throws {
+        let (started, reachedComputer) = AsyncStream.makeStream(of: Void.self)
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        let api = NearbyAPI(beforeTicket: {
+            reachedComputer.finish()
+            for await _ in answers {}
+            try Task.checkCancellation()
+        })
+        let client = TrailClient(
+            configuration: TrailClientConfiguration(dataDirectory: FileManager.default.temporaryDirectory),
+            clientKind: .remote,
+            clientInstanceID: "client-1",
+            lifecycle: RemoteDaemonLifecycle(remote: .trustingAuthorityOnFirstUse(
+                host: "192.0.2.1", port: 1, observation: TrailRemoteAuthorityObservation()
+            )),
+            coreWireFactory: NearbyWireFactory(api: api),
+            sessionHoldOpener: SystemTrailClientSessionHoldOpener()
+        )
+        let submission = Task {
+            try await client.submitNearbyPairing(
+                deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1]), codeProof: Self.proof
             )
         }
-        #expect(failure?.code == .protocolMismatch)
+        for await _ in started {}
+        submission.cancel()
+        answer.finish()
+        #expect(try await submission.value.requestID == "r")
     }
 
     @Test("A client speaking 0.11 never sends a nearby submission")
@@ -53,49 +72,60 @@ struct TrailNearbyPairingWireTests {
         let wire = CoreOpenAPIWire(api: api, requestedProtocol: .init(major: 0, minor: 11))
         let failure = await #expect(throws: TrailClientError.self) {
             _ = try await wire.submitNearbyPairing(
-                deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1])
+                deviceName: "Tablet", deviceModel: "iPad", signingRequestDER: Data([1]), codeProof: Self.proof
             )
         }
         #expect(failure?.details == [.init(key: "reason", value: "pairing_nearby_unsupported")])
         #expect(await api.submission == nil)
     }
 
-    @Test("A previous protocol never receives a verification", arguments: [10, 11] as [UInt16])
+    @Test("A previous protocol never receives a proof", arguments: [10, 11] as [UInt16])
     func olderProtocol(minor: UInt16) async {
         let api = NearbyAPI()
         let wire = CoreOpenAPIWire(api: api, requestedProtocol: .init(major: 0, minor: minor))
         let failure = await #expect(throws: TrailClientError.self) {
-            _ = try await wire.updateNearbyPairing(requestID: "r", operation: .verify("012345"))
+            _ = try await wire.updateNearbyPairing(requestID: "r", operation: .begin(message: Data([1])))
         }
         #expect(failure?.code == .protocolMismatch)
         #expect(await api.updates == [])
     }
 
-    @Test("Only six ASCII digits are submitted", arguments: ["", "12345", "1234567", "123a56", "１２３４５６"])
-    func malformedEntry(code: String) async {
-        let api = NearbyAPI()
-        let failure = await #expect(throws: TrailClientError.self) {
-            _ = try await CoreOpenAPIWire(api: api).updateNearbyPairing(requestID: "r", operation: .verify(code))
-        }
-        #expect(failure?.code == .invalidArgument)
-        #expect(await api.updates == [])
-    }
-
-    @Test("Verification keeps the leading zero and returns the nonce without granting access")
-    func verifyOnce() async throws {
+    @Test("The start of an attempt returns the computer's proof and grants nothing")
+    func begin() async throws {
         let api = NearbyAPI(outcome: .init(
-            requestId: "r", state: .pending, shown: true, codeVerified: true, attemptsExhausted: false,
-            macNonce: Self.nonce.base64EncodedString(), metadata: NearbyAPI.metadata
+            requestId: "r", state: .pending, shown: true, codeVerified: false, attemptsExhausted: false,
+            attempt: 2, proof: "Bwg=", metadata: NearbyAPI.metadata
         ))
-        let result = try await CoreOpenAPIWire(api: api).updateNearbyPairing(requestID: "r", operation: .verify("012345"))
+        let result = try await CoreOpenAPIWire(api: api).updateNearbyPairing(
+            requestID: "r", operation: .begin(message: Data([1]))
+        )
         #expect(result == .init(
             requestID: "r", state: .pending, clientID: nil, certificateDER: nil,
-            codeVerified: true, macNonce: Self.nonce
+            codeVerified: false, attempt: .init(number: 2, proof: Data([7, 8]))
         ))
-        #expect(await api.updates == [.init(requestId: "r", operation: .verify, code: "012345")])
+        #expect(await api.updates == [.init(requestId: "r", operation: .begin, proof: "AQ==")])
     }
 
-    @Test("A wait, a status check and a cancellation never include an entry")
+    @Test("The device's proof and a rejection name their attempt")
+    func finishAndReject() async throws {
+        let api = NearbyAPI(outcome: .init(
+            requestId: "r", state: .pending, shown: true, codeVerified: true, attemptsExhausted: false,
+            metadata: NearbyAPI.metadata
+        ))
+        let wire = CoreOpenAPIWire(api: api)
+        for operation in [TrailNearbyPairingOperation.finish(attempt: 2, proof: Data([1])), .reject(attempt: 3)] {
+            let result = try await wire.updateNearbyPairing(requestID: "r", operation: operation)
+            #expect(result == .init(
+                requestID: "r", state: .pending, clientID: nil, certificateDER: nil, codeVerified: true
+            ))
+        }
+        #expect(await api.updates == [
+            .init(requestId: "r", operation: .finish, proof: "AQ==", attempt: 2),
+            .init(requestId: "r", operation: .reject, attempt: 3),
+        ])
+    }
+
+    @Test("A wait, a status check and a cancellation carry no proof")
     func followRequest() async throws {
         let api = NearbyAPI(outcome: .init(
             requestId: "r", state: .refused, shown: true, codeVerified: false,
@@ -120,13 +150,12 @@ struct TrailNearbyPairingWireTests {
     func allowed() async throws {
         let api = NearbyAPI(outcome: .init(
             requestId: "r", state: .allowed, shown: true, clientId: "client", certificate: "AQ==",
-            codeVerified: true, attemptsExhausted: false, macNonce: Self.nonce.base64EncodedString(),
-            metadata: NearbyAPI.metadata
+            codeVerified: true, attemptsExhausted: false, metadata: NearbyAPI.metadata
         ))
         let result = try await CoreOpenAPIWire(api: api).updateNearbyPairing(requestID: "r", operation: .cancel)
         #expect(result == .init(
             requestID: "r", state: .allowed, clientID: "client", certificateDER: Data([1]),
-            codeVerified: true, macNonce: Self.nonce
+            codeVerified: true
         ))
     }
 
@@ -137,10 +166,8 @@ struct TrailNearbyPairingWireTests {
                 metadata: NearbyAPI.metadata),
         Outcome(requestId: "r", state: .pending, shown: true, attemptsExhausted: false, metadata: NearbyAPI.metadata),
         Outcome(requestId: "r", state: .pending, shown: true, codeVerified: false, metadata: NearbyAPI.metadata),
-        Outcome(requestId: "r", state: .pending, shown: true, codeVerified: true, attemptsExhausted: false,
-                macNonce: "AQ==", metadata: NearbyAPI.metadata),
         Outcome(requestId: "r", state: .pending, shown: true, codeVerified: false, attemptsExhausted: false,
-                macNonce: "AQ==", metadata: NearbyAPI.metadata),
+                attempt: 1, proof: "AQ==", metadata: NearbyAPI.metadata),
         Outcome(requestId: "r", state: .allowed, shown: true, clientId: "c", certificate: "AQ==",
                 codeVerified: false, attemptsExhausted: false, metadata: NearbyAPI.metadata),
     ])
@@ -152,9 +179,30 @@ struct TrailNearbyPairingWireTests {
         #expect(failure?.code == .protocolMismatch)
     }
 
+    @Test("The answer to a begin needs an attempt and a proof, for a pending request", arguments: [
+        Outcome(requestId: "r", state: .pending, shown: true, codeVerified: false, attemptsExhausted: false,
+                metadata: NearbyAPI.metadata),
+        Outcome(requestId: "r", state: .pending, shown: true, codeVerified: false, attemptsExhausted: false,
+                attempt: 1, metadata: NearbyAPI.metadata),
+        Outcome(requestId: "r", state: .pending, shown: true, codeVerified: false, attemptsExhausted: false,
+                attempt: 0, proof: "AQ==", metadata: NearbyAPI.metadata),
+        Outcome(requestId: "r", state: .pending, shown: true, codeVerified: false, attemptsExhausted: false,
+                attempt: 1, proof: "not base64", metadata: NearbyAPI.metadata),
+        Outcome(requestId: "r", state: .pending, shown: true, codeVerified: true, attemptsExhausted: false,
+                attempt: 1, proof: "AQ==", metadata: NearbyAPI.metadata),
+    ])
+    func incompleteAnswer(body: Outcome) async {
+        let failure = await #expect(throws: TrailClientError.self) {
+            _ = try await CoreOpenAPIWire(api: NearbyAPI(outcome: body)).updateNearbyPairing(
+                requestID: "r", operation: .begin(message: Data([1]))
+            )
+        }
+        #expect(failure?.code == .protocolMismatch)
+    }
+
     @Test("A mismatch keeps only the reason and drops echoed input")
     func redactedError() async {
-        let operation = TrailNearbyPairingOperation.verify("012345")
+        let operation = TrailNearbyPairingOperation.finish(attempt: 1, proof: Data([1]))
         let failure = await #expect(throws: TrailClientError.self) {
             _ = try await CoreOpenAPIWire(api: NearbyAPI()).updateNearbyPairing(requestID: "r", operation: operation)
         }
@@ -163,7 +211,6 @@ struct TrailNearbyPairingWireTests {
             message: "The nearby pairing request could not be updated.",
             details: [.init(key: "reason", value: "pairing_code_mismatch")]
         ))
-        #expect(String(describing: operation) == "verify")
     }
 
     @Test("Encoding a nearby approver's status leaves its code behind")
@@ -185,21 +232,30 @@ struct TrailNearbyPairingWireTests {
     }
 }
 
+private struct NearbyWireFactory: TrailClientCoreWireFactory {
+    let api: NearbyAPI
+
+    func makeCoreClient(for _: DaemonEndpoint) -> any TrailClientCoreWire { CoreOpenAPIWire(api: api) }
+}
+
 private actor NearbyAPI: TrailCoreAPI.APIProtocol {
     private let ticketVersion: TrailProtocolVersion
-    private let support: Bool?
+    private let support: String?
     private let outcome: Components.Schemas.RemotePairingOutcome?
+    private let beforeTicket: @Sendable () async throws -> Void
     private(set) var submission: Components.Schemas.RemoteNearbyPairingSubmission?
     private(set) var updates: [Components.Schemas.RemoteNearbyPairingUpdate] = []
 
     init(
         ticketVersion: TrailProtocolVersion = .current,
-        support: Bool? = true,
-        outcome: Components.Schemas.RemotePairingOutcome? = nil
+        support: String? = "proof-v1",
+        outcome: Components.Schemas.RemotePairingOutcome? = nil,
+        beforeTicket: @escaping @Sendable () async throws -> Void = {}
     ) {
         self.ticketVersion = ticketVersion
         self.support = support
         self.outcome = outcome
+        self.beforeTicket = beforeTicket
     }
 
     static var metadata: Components.Schemas.ResponseMetadata {
@@ -219,23 +275,14 @@ private actor NearbyAPI: TrailCoreAPI.APIProtocol {
         switch input.body {
         case let .json(body): submission = body
         }
+        try await beforeTicket()
         return .ok(.init(
             headers: .init(xTrailProtocolVersion: ticketVersion.description),
             body: .json(.init(
                 requestId: "r", daemonId: "d", macName: "Mac",
-                commitment: Data(repeating: 1, count: 32).base64EncodedString(),
-                expiresAt: Date(timeIntervalSinceReferenceDate: 1), codeEntry: support,
+                expiresAt: Date(timeIntervalSinceReferenceDate: 1), codeProof: support,
                 metadata: Self.metadata(for: ticketVersion)
             ))
-        ))
-    }
-
-    func revealNearbyPairing(
-        _ input: Operations.RevealNearbyPairing.Input
-    ) async throws -> Operations.RevealNearbyPairing.Output {
-        .ok(.init(
-            headers: .init(xTrailProtocolVersion: TrailProtocolVersion.current.description),
-            body: .json(.init(macNonce: Data(repeating: 1, count: 32).base64EncodedString(), metadata: Self.metadata))
         ))
     }
 

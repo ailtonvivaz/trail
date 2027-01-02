@@ -25,7 +25,7 @@ use crate::remote_access::remote_pairing_coordinator::{
 use crate::support::dates::{WallClock, system_wall_clock};
 use crate::support::swift_json;
 use crate::trail_remote_pairing::trail_pairing_link_format::{PairingLinkItem, TrailPairingLinkFormat};
-use crate::trail_remote_pairing::trail_remote_pairing_sas::TrailRemotePairingSAS;
+use crate::trail_remote_pairing::trail_remote_pairing_key::TrailRemotePairingKey;
 
 static LOG: Logger = Logger::new(Area::Daemon, "remote-access");
 
@@ -414,7 +414,7 @@ impl RemoteAccessService {
         resolved
     }
 
-    /// Step 1 of nearby pairing. The daemon must be listening for it, and an approver present.
+    /// Nearby pairing. The daemon must be listening for it, and an approver present.
     pub async fn submit_nearby_pairing(
         &self,
         device_name: &str,
@@ -452,24 +452,6 @@ impl RemoteAccessService {
             })
         };
         submitted.await.map_err(RemoteAccessFailure::into_trail_error)
-    }
-
-    /// The device sends its nonce. The Mac keeps its own private until code verification.
-    pub async fn reveal_nearby_pairing(
-        &self,
-        request_id: &str,
-        device_nonce: &[u8],
-        now: SystemTime,
-    ) -> TrailResult<()> {
-        let revealed = async {
-            if !self.load_settings()?.enabled {
-                return Err(Self::remote_access_off().into());
-            }
-            let fingerprint = Self::fingerprint_bytes(&self.load_identity()?)?;
-            self.pairing.reveal(request_id, device_nonce, &fingerprint, now)?;
-            FailureResult::Ok(())
-        };
-        revealed.await.map_err(RemoteAccessFailure::into_trail_error)
     }
 
     /// An approver (the Desktop) is reading the status: nearby requests are accepted.
@@ -676,10 +658,10 @@ impl RemoteAccessService {
         TrailError::new(TrailErrorCode::Forbidden, "Remote access is off.").detail("reason", "remote_access_off")
     }
 
-    /// The 32 raw bytes of the authority fingerprint, which the pairing code binds.
-    fn fingerprint_bytes(identity: &DaemonRemoteIdentity) -> TrailResult<Vec<u8>> {
-        TrailRemotePairingSAS::bytes(&identity.fingerprint())
-            .filter(|bytes| bytes.len() == TrailRemotePairingSAS::FINGERPRINT_LENGTH)
+    /// The raw authority fingerprint, which the proof of the code binds.
+    fn fingerprint_bytes(identity: &DaemonRemoteIdentity) -> TrailResult<[u8; 32]> {
+        TrailRemotePairingKey::bytes(&identity.fingerprint())
+            .and_then(|bytes| bytes.try_into().ok())
             .ok_or_else(|| TrailError::new(TrailErrorCode::Internal, "The daemon identity fingerprint is malformed."))
     }
 

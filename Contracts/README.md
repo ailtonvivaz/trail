@@ -447,13 +447,14 @@ Protocol:
   `certificateExpiresAt`. The remote listener listens only on private IPv4
   addresses (RFC 1918) of the `en*`/`bridge*` interfaces, one server per address, never on `0.0.0.0`, and
   follows the network; the status `addresses` becomes where it is listening now (empty without a local network);
-- nearby pairing requires protocol 0.12 or later and `codeEntry: true` in both the submission and the ticket.
+- nearby pairing requires protocol 0.12 or later and the same `codeProof` in the submission and the ticket.
   Trail Mobile never retries nearby pairing at an older version. Older versions can still connect, pair by QR
   or use links. A client without a certificate uses the remote listener
-  to submit its signing request, reveal its nonce and follow that request through
-  `/v0/remote-nearby-pairing-updates`. The Mac withholds its nonce until the device submits the
-  six digits displayed by the local approver. The device checks the commitment and compares the
-  entry with the code computed for the authority and its key before trusting the result. Verification
+  to submit its signing request and follow that request through `/v0/remote-nearby-pairing-updates`.
+  The Mac draws the six digits and only its approval window shows them. The digits never travel: each side
+  proves to the other that it knows them, bound to the Mac's TLS authority, the device's key, the request and
+  the attempt. The device trusts the Mac only after checking its proof, and the Mac offers Allow only after
+  checking the device's. Every attempt counts when it starts, three per request. Verification
   does not issue a certificate. Only a separate local approval does. The local `remoteAccess`
   topic omits codes and pairing URLs. An explicit approver read supplies the nearby code while needed.
 - `PhysicalDeviceConnection.networkAddress` (`string`, optional): the physical iPhone/iPad's IP when the Mac

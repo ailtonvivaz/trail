@@ -15,4 +15,5 @@ kurbo = "0.13"
 roxmltree = "0.21"
 
 [dev-dependencies]
+trail-test-features.workspace = true
 tempfile.workspace = true

@@ -5,99 +5,194 @@ import Testing
 @Suite("Nearby pairing identity and local approval")
 struct TrailNearbyPairingDecisionTests {
     private typealias Decision = TrailNearbyPairingDecision
-    private let opening = Data(64..<96)
-    private let entry = "844038"
+    private static let entry = "012345"
 
-    private func decision() throws -> Decision {
-        let commitment = try #require(TrailRemotePairingSAS.bytes(
-            hex: "d86f5f22682d1abae997c3513956c460d2c078d11dc3921d1ee570e955fe0160"
-        ))
+    private func decision() -> Decision {
         let ticket = TrailNearbyPairingTicket(
-            requestID: "r", daemonID: "mac", macName: "Studio", commitment: Data(commitment),
-            expiresAt: Date(timeIntervalSinceReferenceDate: 30)
+            requestID: "r", daemonID: "mac", macName: "Studio", expiresAt: Date(timeIntervalSinceReferenceDate: 120)
         )
-        return Decision(
-            ticket: ticket, fingerprint: Array(0..<32), keyHash: Array(32..<64), deviceNonce: Array(96..<128)
-        )
+        return Decision(ticket: ticket, fingerprint: [1, 2], keyHash: [3, 4], prover: FakeProver())
     }
 
     private func outcome(
         _ state: TrailRemotePairingOutcome.State = .pending, id: String = "r", shown: Bool = true,
-        nonce: Data? = nil, exhausted: Bool = false
+        verified: Bool = false, exhausted: Bool = false, attempt: TrailNearbyPairingAnswer? = nil
     ) -> TrailRemotePairingOutcome {
         .init(
             requestID: id, state: state, clientID: state == .allowed ? "c" : nil,
             certificateDER: state == .allowed ? Data([1]) : nil, shown: shown,
-            codeVerified: nonce != nil, attemptsExhausted: exhausted, macNonce: nonce
+            codeVerified: verified, attemptsExhausted: exhausted, attempt: attempt
         )
     }
 
-    @Test("Presentation precedes entry and verification still waits for a local decision")
+    /// The answer of a Mac that knows `code` and sees what `binding` names.
+    private func answer(
+        _ number: Int, code: String = entry, fingerprint: [UInt8] = [1, 2], keyHash: [UInt8] = [3, 4], request: String = "r"
+    ) -> TrailRemotePairingOutcome {
+        outcome(attempt: .init(number: number, proof: FakeProof.answer(code: code, binding: .init(
+            authorityFingerprint: fingerprint, deviceKeyHash: keyHash, requestID: request, attempt: number
+        ))))
+    }
+
+    /// The Mac proved the entry and this device's proof went out.
+    private func proved() throws -> Decision {
+        var flow = decision()
+        _ = try flow.receive(outcome())
+        _ = try flow.begin(code: Self.entry)
+        _ = try flow.answer(answer(1))
+        return flow
+    }
+
+    @Test("Presentation precedes entry, the Mac proves the code first and a local decision still follows")
     func stages() throws {
-        var flow = try decision()
+        var flow = decision()
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.begin(code: Self.entry) }
         let unshown = try flow.receive(outcome(shown: false))
         #expect(unshown == .contacting)
         let shown = try flow.receive(outcome())
         #expect(shown == .entering)
-        let verified = try flow.receive(outcome(nonce: opening), entry: entry)
+        let begin = try flow.begin(code: Self.entry)
+        #expect(begin == .begin(message: FakeProver.message))
+        let finish = try flow.answer(answer(1))
+        #expect(finish == .finish(attempt: 1, proof: FakeProof.proof))
+        let verified = try flow.receive(outcome(verified: true))
         #expect(verified == .waiting)
-        let allowed = try flow.receive(outcome(.allowed, nonce: opening))
+        let allowed = try flow.receive(outcome(.allowed, verified: true))
         #expect(allowed == .allowed(.init(certificateDER: Data([1]), clientID: "c")))
         #expect(throws: Decision.Failure.unexpectedResponse) {
-            _ = try flow.receive(outcome(.allowed, nonce: opening))
+            _ = try flow.receive(outcome(.allowed, verified: true))
         }
     }
 
-    @Test("A final reply recovered after Verify must still match the original entry")
-    func recoveredGrant() throws {
-        var flow = try decision()
+    @Test("An entry the Mac does not prove is rejected and another one can follow")
+    func wrongEntry() throws {
+        var flow = decision()
         _ = try flow.receive(outcome())
-        let grant = try flow.receive(outcome(.allowed, nonce: opening), entry: entry)
+        _ = try flow.begin(code: "999999")
+        let reject = try flow.answer(answer(1))
+        #expect(reject == .reject(attempt: 1))
+        let again = try flow.receive(outcome())
+        #expect(again == .entering)
+        _ = try flow.begin(code: Self.entry)
+        let finish = try flow.answer(answer(2))
+        #expect(finish == .finish(attempt: 2, proof: FakeProof.proof))
+    }
+
+    @Test("A Mac that saw another connection, key, request or attempt proves nothing")
+    func otherExchange() throws {
+        let answers = [
+            answer(1, fingerprint: [9, 9]), answer(1, keyHash: [9, 9]), answer(1, request: "other"),
+            outcome(attempt: .init(number: 2, proof: try #require(answer(1).attempt).proof)),
+        ]
+        for other in answers {
+            var flow = decision()
+            _ = try flow.receive(outcome())
+            _ = try flow.begin(code: Self.entry)
+            let operation = try flow.answer(other)
+            #expect(operation == .reject(attempt: try #require(other.attempt).number))
+        }
+    }
+
+    @Test("A success flag or a grant without the Mac's own proof is someone else answering")
+    func unprovenSuccess() throws {
+        for state in [TrailRemotePairingOutcome.State.pending, .allowed] {
+            var flow = decision()
+            _ = try flow.receive(outcome())
+            #expect(throws: Decision.Failure.identityChanged) { _ = try flow.receive(outcome(state, verified: true)) }
+            _ = try flow.begin(code: Self.entry)
+            #expect(throws: Decision.Failure.identityChanged) { _ = try flow.receive(outcome(state, verified: true)) }
+            _ = try flow.answer(answer(1, code: "999999"))
+            #expect(throws: Decision.Failure.identityChanged) { _ = try flow.receive(outcome(state, verified: true)) }
+        }
+    }
+
+    @Test("An answer is taken once, for the attempt in course and only with a proof")
+    func answers() throws {
+        for malformed in [outcome(), answer(0), outcome(.refused), outcome(id: "other"), outcome(verified: true)] {
+            var flow = decision()
+            _ = try flow.receive(outcome())
+            _ = try flow.begin(code: Self.entry)
+            #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.answer(malformed) }
+        }
+        var flow = decision()
+        _ = try flow.receive(outcome())
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.answer(answer(1)) }
+        _ = try flow.begin(code: "999999")
+        _ = try flow.answer(answer(1))
+        // The number of an earlier attempt does not come back.
+        _ = try flow.begin(code: Self.entry)
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.answer(answer(1)) }
+        var checked = try proved()
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try checked.begin(code: Self.entry) }
+    }
+
+    @Test("A computer that keeps refusing the code gets three entries, whatever it says")
+    func attemptLimit() throws {
+        var flow = decision()
+        _ = try flow.receive(outcome())
+        for number in 1...3 {
+            _ = try flow.begin(code: Self.entry)
+            _ = try flow.answer(answer(number, code: "999999"))
+            let again = try flow.receive(outcome())
+            #expect(again == .entering)
+        }
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.begin(code: Self.entry) }
+    }
+
+    @Test("A final reply recovered after the proof went out is taken")
+    func recoveredGrant() throws {
+        var flow = try proved()
+        let grant = try flow.receive(outcome(.allowed, verified: true))
         #expect(grant == .allowed(.init(certificateDER: Data([1]), clientID: "c")))
     }
 
     @Test("A grant without presentation, for a different request or without verification is refused")
     func prematureGrant() throws {
-        var flow = try decision()
+        var flow = decision()
         #expect(throws: Decision.Failure.unexpectedResponse) {
-            _ = try flow.receive(outcome(.allowed, nonce: opening), entry: entry)
+            _ = try flow.receive(outcome(.allowed, verified: true))
         }
         #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.receive(outcome(id: "other")) }
-        _ = try flow.receive(outcome())
-        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try flow.receive(outcome(.allowed)) }
-        #expect(throws: Decision.Failure.identityChanged) { _ = try flow.receive(outcome(.allowed, nonce: opening)) }
-    }
-
-    @Test("A success flag cannot replace the commitment or the digits the person entered")
-    func mismatchedIdentity() throws {
-        var flow = try decision()
-        _ = try flow.receive(outcome())
-        #expect(throws: Decision.Failure.identityChanged) {
-            _ = try flow.receive(outcome(nonce: Data(repeating: 1, count: 32)), entry: entry)
-        }
-        #expect(throws: Decision.Failure.identityChanged) {
-            _ = try flow.receive(outcome(nonce: opening), entry: "000000")
-        }
-        _ = try flow.receive(outcome(nonce: opening), entry: entry)
-        #expect(throws: Decision.Failure.identityChanged) {
-            _ = try flow.receive(outcome(.allowed, nonce: Data(repeating: 1, count: 32)))
-        }
+        var verified = try proved()
+        #expect(throws: Decision.Failure.unexpectedResponse) { _ = try verified.receive(outcome(.allowed)) }
     }
 
     @Test("An expiry or refusal after verification retires the request")
     func ends() throws {
         for state in [TrailRemotePairingOutcome.State.refused, .expired] {
-            var flow = try decision()
-            _ = try flow.receive(outcome())
-            _ = try flow.receive(outcome(nonce: opening), entry: entry)
+            var flow = try proved()
+            _ = try flow.receive(outcome(verified: true))
             let result = try flow.receive(outcome(state))
             #expect(result == (state == .expired ? .expired : .refused))
             #expect(throws: Decision.Failure.unexpectedResponse) {
-                _ = try flow.receive(outcome(.allowed, nonce: opening))
+                _ = try flow.receive(outcome(.allowed, verified: true))
             }
         }
-        var exhausted = try decision()
+        var exhausted = decision()
         let result = try exhausted.receive(outcome(.refused, exhausted: true))
         #expect(result == .exhausted)
+    }
+}
+
+/// The steps of a proof without its cryptography, which `rust/crates/trail-pairing-proof` tests.
+private struct FakeProver: TrailNearbyPairingProver {
+    static let message = Data("begin".utf8)
+    let name = "fake"
+
+    func begin(code: String) -> (attempt: any TrailNearbyPairingProof, message: Data) {
+        (FakeProof(code: code), Self.message)
+    }
+}
+
+private struct FakeProof: TrailNearbyPairingProof {
+    static let proof = Data("proof".utf8)
+    let code: String
+
+    static func answer(code: String, binding: TrailNearbyPairingBinding) -> Data {
+        Data("\(code) \(binding)".utf8)
+    }
+
+    func check(_ answer: Data, for binding: TrailNearbyPairingBinding) -> Data? {
+        answer == Self.answer(code: code, binding: binding) ? Self.proof : nil
     }
 }

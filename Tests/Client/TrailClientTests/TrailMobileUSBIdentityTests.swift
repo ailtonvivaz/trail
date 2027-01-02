@@ -11,14 +11,14 @@ struct TrailMobileUSBIdentityTests {
         // Regression test for https://github.com/ailtonvivaz/trail/issues/117
         let key = Data("test spki".utf8)
         let nonce = Array(UInt8(0)..<32)
-        let digest = try #require(TrailRemotePairingSAS.bytes(
+        let digest = try #require(TrailRemotePairingKey.bytes(
             hex: "1914e1631c4e9f76f56070ae16c550c8c4eb61f2d68b10fd2cff1b7b56de9669"
         ))
         let identity = try TrailMobileUSBIdentity(subjectPublicKeyInfo: key, port: 0)
         let first = try read(identity.port)
         let second = try read(identity.port)
         #expect(first != second)
-        let hash = TrailRemotePairingSAS.keyHash(subjectPublicKeyInfoDER: key)
+        let hash = TrailRemotePairingKey.hash(subjectPublicKeyInfoDER: key)
         #expect(TrailMobileUSBIdentity.reply(keyHash: hash, nonce: nonce) == nonce + digest)
         for bytes in [first, second] {
             #expect(bytes == TrailMobileUSBIdentity.reply(keyHash: hash, nonce: Array(bytes.prefix(32))))

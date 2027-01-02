@@ -260,6 +260,37 @@ crate carries none, its Cargo.toml authors are named.
   package)
 
 ====================================================================================================
+RUST CRATES OF THE NEARBY PAIRING PROOF (15)
+====================================================================================================
+
+Trail Mobile and traild prove the code of a nearby pairing with these crates, beside 20 of the list
+above.
+
+* base16ct 0.2.0 - MIT - Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com);
+  Copyright (c) 2022 The RustCrypto Project Developers
+* crypto-bigint 0.5.5 - MIT - Copyright (c) 2021 The RustCrypto Project Developers
+* curve25519-dalek 4.1.4 - BSD-3-Clause - Copyright (c) 2016-2021 isis agora lovecruft. All rights
+  reserved.; Copyright (c) 2016-2021 Henry de Valence. All rights reserved.; Copyright (c) 2012 The
+  Go Authors. All rights reserved.
+* derive-where 1.7.0 - MIT - Copyright (c) 2021 Roland Fredenhagen
+* displaydoc 0.2.7 - MIT - Jane Lusby <jlusby@yaah.dev> (crate authors; no copyright line in the
+  package)
+* elliptic-curve 0.13.8 - MIT - Copyright (c) 2020-2022 RustCrypto Developers
+* ff 0.13.1 - MIT - Copyright (c) 2017 Sean Bowe
+* group 0.13.0 - MIT - Sean Bowe <ewillbefull@gmail.com>, Jack Grigg <jack@z.cash> (crate authors;
+  no copyright line in the package)
+* hkdf 0.12.4 - MIT - Copyright (c) 2015-2018 Vlad Filippov; Copyright (c) 2018-2021 RustCrypto
+  Developers
+* hmac 0.12.1 - MIT - Copyright (c) 2017 Artyom Pavlov
+* libc 0.2.192 - MIT - Copyright (c) The Rust Project Developers
+* opaque-ke 4.0.1 - MIT - Kevin Lewi <klewi@fb.com>, François Garillot <fga@fb.com> (crate authors;
+  no copyright line in the package)
+* sec1 0.7.3 - MIT - Copyright (c) 2021-2022 The RustCrypto Project Developers
+* voprf 0.5.0 - MIT - Kevin Lewi <lewi.kevin.k@gmail.com> (crate authors; no copyright line in the
+  package)
+* zeroize_derive 1.5.0 - MIT - Copyright (c) 2019-2026 The RustCrypto Project Developers
+
+====================================================================================================
 APACHE-2.0 NOTICE FILES (REPRODUCED VERBATIM)
 ====================================================================================================
 
@@ -1584,6 +1615,76 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+
+
+----------------------------------------------------------------------------------------------------
+curve25519-dalek 4.1.4 - LICENSE (BSD 3-Clause, with the notice of Go's ed25519)
+----------------------------------------------------------------------------------------------------
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+========================================================================
+
+Portions of curve25519-dalek were originally derived from Adam Langley's
+Go ed25519 implementation, found at <https://github.com/agl/ed25519/>,
+under the following licence:
+
+========================================================================
+
+Copyright (c) 2012 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ----------------------------------------------------------------------------------------------------

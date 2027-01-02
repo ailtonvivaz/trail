@@ -179,25 +179,8 @@ impl Fixture {
         origin: Option<&str>,
         body: Option<&str>,
     ) -> std::io::Result<Response> {
-        let mut stream = self.connect(device).await?;
-        let mut head = format!(
-            "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-Trail-Protocol-Version: {}\r\nConnection: close\r\n",
-            self.port, version
-        );
-        if let Some(origin) = origin {
-            head.push_str(&format!("Origin: {origin}\r\n"));
-        }
-        if let Some(body) = body {
-            head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len()));
-        }
-        head.push_str("\r\n");
-        head.push_str(body.unwrap_or_default());
-        // A body over the limit is answered before it is all written: the answer is what counts.
-        let written = stream.write_all(head.as_bytes()).await;
-        match read_response(&mut stream).await {
-            Some(response) => Ok(response),
-            None => Err(written.err().unwrap_or_else(|| std::io::ErrorKind::UnexpectedEof.into())),
-        }
+        let stream = self.connect(device).await?;
+        exchange(stream, self.port, version, method, path, origin, body).await
     }
 
     pub async fn status(&self, device: Option<&Device>, method: &str, path: &str) -> u16 {
@@ -234,6 +217,35 @@ impl Response {
 pub fn version() -> String {
     let version = trail_api::ProtocolVersion::CURRENT;
     format!("{}.{}", version.major, version.minor)
+}
+
+/// One request on `stream`, to whoever listens on `port`.
+pub async fn exchange(
+    mut stream: TlsStream<TcpStream>,
+    port: u16,
+    version: &str,
+    method: &str,
+    path: &str,
+    origin: Option<&str>,
+    body: Option<&str>,
+) -> std::io::Result<Response> {
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Trail-Protocol-Version: {version}\r\nConnection: close\r\n"
+    );
+    if let Some(origin) = origin {
+        head.push_str(&format!("Origin: {origin}\r\n"));
+    }
+    if let Some(body) = body {
+        head.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n", body.len()));
+    }
+    head.push_str("\r\n");
+    head.push_str(body.unwrap_or_default());
+    // A body over the limit is answered before it is all written: the answer is what counts.
+    let written = stream.write_all(head.as_bytes()).await;
+    match read_response(&mut stream).await {
+        Some(response) => Ok(response),
+        None => Err(written.err().unwrap_or_else(|| std::io::ErrorKind::UnexpectedEof.into())),
+    }
 }
 
 /// Everything the daemon sends until it closes the connection, which it may do without a TLS

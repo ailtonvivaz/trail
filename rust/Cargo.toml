@@ -42,6 +42,7 @@ trail-media-video = { path = "crates/trail-media-video" }
 trail-mcp = { path = "crates/trail-mcp" }
 trail-network-path = { path = "crates/trail-network-path" }
 trail-network = { path = "crates/trail-network" }
+trail-pairing-proof = { path = "crates/trail-pairing-proof" }
 trail-react-native = { path = "crates/trail-react-native" }
 trail-remote = { path = "crates/trail-remote" }
 trail-runtime = { path = "crates/trail-runtime" }
@@ -190,6 +191,10 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.openh264-sys2]
+opt-level = 3
+
+[profile.dev.package.curve25519-dalek]
+# The proof of a nearby pairing code multiplies points while a person waits, and dozens of times in its tests.
 opt-level = 3
 
 [profile.dev.package.trail-idevice]

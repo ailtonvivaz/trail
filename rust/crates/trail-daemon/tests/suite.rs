@@ -21,6 +21,7 @@ mod observation_topics;
 mod remote_listener_tests;
 mod remote_listener_tls_tests;
 mod remote_pairing_client_tests;
+mod remote_pairing_relay_tests;
 mod remote_request_policy_tests;
 mod runner_sources_tests;
 mod screen_stream_outbound_mailbox_tests;

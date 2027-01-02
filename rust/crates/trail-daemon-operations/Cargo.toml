@@ -23,6 +23,7 @@ trail-device.workspace = true
 trail-diagnostics.workspace = true
 trail-logging.workspace = true
 trail-network.workspace = true
+trail-pairing-proof.workspace = true
 trail-remote.workspace = true
 trail-runtime.workspace = true
 trail-tools.workspace = true

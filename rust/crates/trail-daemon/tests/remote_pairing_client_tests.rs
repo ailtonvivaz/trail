@@ -3,10 +3,11 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use trail_remote::testing::TestDeviceKey;
+use trail_pairing_proof::DeviceAttempt;
+use trail_remote::testing::{TestDeviceKey, check_answer};
 use trail_remote::{
     PairingLinkItem, RemotePairingCoordinator, RemotePairingKind, RemotePairingSecretKind, RemotePairingState,
-    TrailPairingLinkFormat, TrailRemotePairingSAS,
+    TrailPairingLinkFormat, TrailRemotePairingKey,
 };
 
 use crate::remote_support;
@@ -16,7 +17,7 @@ use remote_support::{Device, Fixture};
 const PAIRINGS: &str = "/v0/remote-pairings";
 const READS: &str = "/v0/remote-pairing-reads";
 const NEARBY: &str = "/v0/remote-nearby-pairings";
-const REVEALS: &str = "/v0/remote-nearby-pairing-reveals";
+const UPDATES: &str = "/v0/remote-nearby-pairing-updates";
 
 fn field(url: &str, name: &str) -> String {
     TrailPairingLinkFormat::items(url)
@@ -95,7 +96,7 @@ async fn a_qr_secret_pairs_directly_and_the_mac_is_told() {
 }
 
 #[tokio::test]
-async fn nearby_pairing_releases_the_nonce_only_after_verification() {
+async fn nearby_pairing_proves_the_code_both_ways_before_the_mac_can_allow() {
     let fixture = Fixture::new().await;
     fixture.enable().await;
     pair_nearby(&fixture, TestDeviceKey::generate()).await;
@@ -104,7 +105,7 @@ async fn nearby_pairing_releases_the_nonce_only_after_verification() {
 
 async fn pair_nearby(fixture: &Fixture, key: TestDeviceKey) -> Device {
     let body = json!({
-        "codeEntry": true,
+        "codeProof": trail_pairing_proof::NAME,
         "deviceName": "iPhone de Ada",
         "deviceModel": "iPhone18,1",
         "signingRequest": signing_request(&key),
@@ -121,29 +122,32 @@ async fn pair_nearby(fixture: &Fixture, key: TestDeviceKey) -> Device {
     assert!(fixture.service.pairing().pending_requests(fixture.service.now()).is_empty());
     let ticket = fixture.post(None, NEARBY, body).await;
     assert_eq!(ticket["macName"], "Test Mac");
-    let device_nonce = TrailRemotePairingSAS::make_nonce().unwrap();
-    let reveal = json!({ "requestId": ticket["requestId"], "deviceNonce": STANDARD.encode(&device_nonce) });
-    let revealed = fixture.post(None, REVEALS, reveal.clone()).await;
-
-    let fingerprint = TrailRemotePairingSAS::bytes(&fixture.identity().fingerprint()).unwrap();
-    let key_hash = TrailRemotePairingSAS::key_hash(&key.subject_public_key_info());
-    assert!(revealed.get("macNonce").is_none());
+    assert_eq!(ticket["codeProof"], trail_pairing_proof::NAME);
     let pending = fixture.service.snapshot(fixture.service.now()).await.unwrap().pending_requests;
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].kind, RemotePairingKind::Nearby);
     assert_eq!(pending[0].state, RemotePairingState::Pending);
     let request_id = ticket["requestId"].as_str().unwrap();
     fixture.service.mark_pairing_shown(request_id, fixture.service.now()).await.unwrap();
-    let verify = json!({ "requestId": request_id, "operation": "verify", "code": pending[0].confirmation_code });
-    let verified = fixture.post(None, "/v0/remote-nearby-pairing-updates", verify).await;
-    let mac_nonce = STANDARD.decode(verified["macNonce"].as_str().unwrap()).unwrap();
-    let commitment = STANDARD.decode(ticket["commitment"].as_str().unwrap()).unwrap();
-    assert!(TrailRemotePairingSAS::verify(&commitment, &fingerprint, &key_hash, &mac_nonce));
-    let code = TrailRemotePairingSAS::code(&fingerprint, &key_hash, &device_nonce, &mac_nonce).unwrap();
-    assert_eq!(pending[0].confirmation_code, code);
+
+    let authority = TrailRemotePairingKey::bytes(&fixture.identity().fingerprint()).unwrap().try_into().unwrap();
+    let (attempt, message) = DeviceAttempt::start(&pending[0].confirmation_code).unwrap();
+    let begin = json!({ "requestId": request_id, "operation": "begin", "proof": STANDARD.encode(message) });
+    let begun = fixture.post(None, UPDATES, begin).await;
+    assert_eq!((&begun["attempt"], &begun["codeVerified"]), (&json!(1), &json!(false)));
+    let answer = STANDARD.decode(begun["proof"].as_str().unwrap()).unwrap();
+    let proof = check_answer(attempt, &key, &authority, request_id, 1, &answer).unwrap();
+    let early = fixture.service.decide(request_id, true, None, fixture.service.now()).await;
+    assert!(early.is_err());
+    let finish =
+        json!({ "requestId": request_id, "operation": "finish", "attempt": 1, "proof": STANDARD.encode(proof) });
+    let verified = fixture.post(None, UPDATES, finish.clone()).await;
+    assert_eq!((&verified["state"], &verified["codeVerified"]), (&json!("pending"), &json!(true)));
+    assert!(verified.get("proof").is_none() && verified.get("certificate").is_none());
+
     fixture.service.decide(request_id, true, None, fixture.service.now()).await.unwrap();
     let paired = allowed_device(fixture, &ticket["requestId"], key).await;
-    let again = fixture.send(None, "POST", REVEALS, None, Some(&reveal.to_string())).await.unwrap();
+    let again = fixture.send(None, "POST", UPDATES, None, Some(&finish.to_string())).await.unwrap();
     assert_eq!(again.status, 403, "{}", again.body);
     paired
 }
@@ -224,7 +228,7 @@ mod own_phone {
         let signal = ChangeSignal::<()>::new();
         let changes = signal.clone();
         let key = TestDeviceKey::generate();
-        let hash = TrailRemotePairingSAS::key_hash(&key.subject_public_key_info()).try_into().unwrap();
+        let hash = TrailRemotePairingKey::hash(&key.subject_public_key_info()).try_into().unwrap();
         let fixture = Fixture::configured(remote_support::Settings::default(), |options, runtime| {
             options.mobile_device = Some(Arc::new(move |udid| {
                 Box::pin(async move {

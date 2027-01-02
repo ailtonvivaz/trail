@@ -52,6 +52,15 @@ targets:
       # The device workspace logs through Trail's logger, with privacy per value.
       - package: Trail
         product: TrailLogging
+    # The device's half of the nearby pairing proof is Rust, the same code the daemon runs. Before
+    # Swift compiles: cargo decides whether there is anything to build.
+    preBuildScripts:
+      - name: Build the pairing proof
+        script: '"$SRCROOT/../../scripts/build-pairing-proof.sh" "$BUILT_PRODUCTS_DIR"'
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(BUILT_PRODUCTS_DIR)/libtrail_pairing_proof_c.a
     sources:
       - path: Sources
       - path: Resources
@@ -77,7 +86,8 @@ targets:
           - zh-Hans
         LSApplicationCategoryType: public.app-category.developer-tools
         # Export compliance: only exempt encryption — TLS from the system (Security/URLSession)
-        # and CryptoKit signatures that authenticate the pairing with the computer.
+        # and CryptoKit signatures that authenticate the pairing with the computer, whose code is
+        # proved with OPAQUE (rust/crates/trail-pairing-proof): authentication, no data encrypted.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         # Permission messages are localized in Resources/InfoPlist.xcstrings.
@@ -116,3 +126,8 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
         SWIFT_EMIT_LOC_STRINGS: YES
+        # The pairing proof: its C header and the archive the script leaves beside the products.
+        SWIFT_INCLUDE_PATHS: '"$(SRCROOT)/../../rust/crates/trail-pairing-proof-c/include"'
+        OTHER_LDFLAGS: $(inherited) -ltrail_pairing_proof_c
+        # Trail's computers are Apple silicon, so the Simulator is too.
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64

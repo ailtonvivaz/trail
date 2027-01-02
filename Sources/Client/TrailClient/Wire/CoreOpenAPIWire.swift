@@ -612,9 +612,10 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
     func submitNearbyPairing(
         deviceName: String,
         deviceModel: String,
-        signingRequestDER: Data
+        signingRequestDER: Data,
+        codeProof: String
     ) async throws -> TrailNearbyPairingTicket {
-        try requireNearbyCodeEntry()
+        try requireNearbyCodeProof()
         do {
             switch try await api.submitNearbyPairing(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
@@ -622,23 +623,21 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
                     deviceName: deviceName,
                     deviceModel: deviceModel,
                     signingRequest: signingRequestDER.base64EncodedString(),
-                    codeEntry: true
+                    codeProof: codeProof
                 ))
             ) {
             case let .ok(response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
                 let body = try response.body.json
                 try validateMetadata(GeneratedModelMapper.metadata(body.metadata))
-                guard body.codeEntry == true else { throw Self.nearbyUnsupported }
-                guard !body.requestId.isEmpty,
-                      let commitment = Data(base64Encoded: body.commitment),
-                      commitment.count == TrailRemotePairingSAS.fingerprintLength
-                else { throw TrailClientError(code: .protocolMismatch, message: "The computer's commitment is malformed.") }
+                guard body.codeProof == codeProof else { throw Self.nearbyUnsupported }
+                guard !body.requestId.isEmpty else {
+                    throw TrailClientError(code: .protocolMismatch, message: "Unexpected nearby pairing response.")
+                }
                 return TrailNearbyPairingTicket(
                     requestID: body.requestId,
                     daemonID: body.daemonId,
                     macName: body.macName,
-                    commitment: commitment,
                     expiresAt: body.expiresAt
                 )
             case let .default(_, response):
@@ -653,36 +652,15 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
         }
     }
 
-    func revealNearbyPairing(requestID: String, deviceNonce: Data) async throws {
-        try requireNearbyCodeEntry()
-        do {
-            switch try await api.revealNearbyPairing(
-                headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(requestId: requestID, deviceNonce: deviceNonce.base64EncodedString()))
-            ) {
-            case let .ok(response):
-                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
-                let body = try response.body.json
-                try validateMetadata(GeneratedModelMapper.metadata(body.metadata))
-                guard body.macNonce == nil else { throw Self.nearbyUnsupported }
-            case let .default(_, response):
-                try validateProtocolHeader(response.headers.xTrailProtocolVersion)
-                throw GeneratedModelMapper.clientError(try response.body.json.error)
-            }
-        } catch {
-            throw normalize(error)
-        }
-    }
-
     private static var nearbyUnsupported: TrailClientError {
         TrailClientError(
             code: .protocolMismatch,
-            message: "The computer does not support nearby code entry.",
+            message: "The computer does not support this nearby pairing.",
             details: [.init(key: "reason", value: "pairing_nearby_unsupported")]
         )
     }
 
-    private func requireNearbyCodeEntry() throws {
+    private func requireNearbyCodeProof() throws {
         guard requestedProtocol.major == 0, requestedProtocol.minor >= 12 else { throw Self.nearbyUnsupported }
     }
 
@@ -690,15 +668,20 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
         requestID: String,
         operation: TrailNearbyPairingOperation
     ) async throws -> TrailRemotePairingOutcome {
-        try requireNearbyCodeEntry()
+        try requireNearbyCodeProof()
         let request: Components.Schemas.RemoteNearbyPairingUpdate
         let client: any TrailCoreAPI.APIProtocol
         switch operation {
-        case let .verify(code):
-            guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
-                throw TrailClientError(code: .invalidArgument, message: "A pairing code requires six digits.")
-            }
-            request = .init(requestId: requestID, operation: .verify, code: code)
+        case let .begin(message):
+            request = .init(requestId: requestID, operation: .begin, proof: message.base64EncodedString())
+            client = api
+        case let .finish(attempt, proof):
+            request = .init(
+                requestId: requestID, operation: .finish, proof: proof.base64EncodedString(), attempt: attempt
+            )
+            client = api
+        case let .reject(attempt):
+            request = .init(requestId: requestID, operation: .reject, attempt: attempt)
             client = api
         case .cancel:
             request = .init(requestId: requestID, operation: .cancel)
@@ -720,13 +703,13 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
                 let body = try response.body.json
                 try validateMetadata(GeneratedModelMapper.metadata(body.metadata))
-                return try Self.nearbyOutcome(body, requestID: requestID)
+                return try Self.nearbyOutcome(body, requestID: requestID, begun: request.operation == .begin)
             case let .default(_, response):
                 try validateProtocolHeader(response.headers.xTrailProtocolVersion)
                 throw GeneratedModelMapper.clientError(try response.body.json.error)
             }
         } catch {
-            // Never surface an echoed input, even in a malformed header or an error detail.
+            // Never surface an echoed message, even in a malformed header or an error detail.
             let failure = normalize(error)
             let reasons: Set<String> = [
                 "pairing_code_mismatch", "pairing_rate_limited", "pairing_code_not_ready",
@@ -742,7 +725,8 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
 
     private static func nearbyOutcome(
         _ body: Components.Schemas.RemotePairingOutcome,
-        requestID: String
+        requestID: String,
+        begun: Bool
     ) throws -> TrailRemotePairingOutcome {
         let invalid = TrailClientError(code: .protocolMismatch, message: "Unexpected nearby pairing response.")
         guard body.requestId == requestID,
@@ -750,12 +734,13 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
               let shown = body.shown, let verified = body.codeVerified, let exhausted = body.attemptsExhausted,
               !verified || shown, !exhausted || state == .refused
         else { throw invalid }
-        var nonce: Data?
-        if verified && (state == .pending || state == .allowed) {
-            guard let encoded = body.macNonce, let decoded = Data(base64Encoded: encoded),
-                  decoded.count == TrailRemotePairingSAS.nonceLength else { throw invalid }
-            nonce = decoded
-        } else if body.macNonce != nil {
+        var attempt: TrailNearbyPairingAnswer?
+        if begun {
+            guard state == .pending, !verified, let number = body.attempt, number > 0,
+                  let encoded = body.proof, let proof = Data(base64Encoded: encoded), !proof.isEmpty
+            else { throw invalid }
+            attempt = .init(number: number, proof: proof)
+        } else if body.attempt != nil || body.proof != nil {
             throw invalid
         }
         var certificate: Data?
@@ -775,7 +760,7 @@ struct CoreOpenAPIWire: TrailClientCoreWire, WireResponseValidating {
             shown: shown,
             codeVerified: verified,
             attemptsExhausted: exhausted,
-            macNonce: nonce
+            attempt: attempt
         )
     }
 

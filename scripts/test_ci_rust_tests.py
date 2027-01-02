@@ -39,7 +39,7 @@ class RustTestSelectionTests(unittest.TestCase):
 
     def test_what_no_crate_owns_tests_everything(self):
         for path in ("Contracts/openapi.yaml", "rust/Cargo.lock", "rust/crates/gone/src/lib.rs", "skills/trail/SKILL.md",
-                     "native/TrailIDevice/src/lib.rs", "Tests/Fixtures/one.json", "Tests/Support/pairing-sas-vectors.json",
+                     "native/TrailIDevice/src/lib.rs", "Tests/Fixtures/one.json",
                      "Sources/Media/TrailMedia/Fold.swift", "ios/TrailHooks/hook.m", "android/Protocol/runner-protocol.yaml",
                      "scripts/ci_rust_tests.py", ".github/workflows/ci.yml", "VERSION"):
             with self.subTest(path=path):

@@ -300,51 +300,38 @@ public struct TrailRemotePairingTicket: Codable, Hashable, Sendable {
     }
 }
 
-/// The Mac's answer to a nearby pairing request: the request to follow and its
-/// commitment to the Mac's nonce, which opens only after verification.
+/// The Mac's answer to a nearby pairing request: the request to follow.
 public struct TrailNearbyPairingTicket: Hashable, Sendable {
     public let requestID: String
     public let daemonID: String
     public let macName: String
-    /// `SHA-256("trail.pair.commit.v1" ‖ fp ‖ kh ‖ Nm)`, 32 bytes.
-    public let commitment: Data
-    /// When the request expires if the device has not revealed its nonce.
+    /// When the request expires. Nothing extends it.
     public let expiresAt: Date
 
-    public init(requestID: String, daemonID: String, macName: String, commitment: Data, expiresAt: Date) {
+    public init(requestID: String, daemonID: String, macName: String, expiresAt: Date) {
         self.requestID = requestID
         self.daemonID = daemonID
         self.macName = macName
-        self.commitment = commitment
         self.expiresAt = expiresAt
     }
 }
 
-/// A single directed operation on the nearby request. The input is transient and
-/// never accompanies a read, a wait for a change, or a cancellation.
-public enum TrailNearbyPairingOperation: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
-    case verify(String)
+/// A single directed operation on the nearby request. None carries the digits.
+public enum TrailNearbyPairingOperation: Hashable, Sendable {
+    /// Starts an attempt at the code with the device's first message. It spends one of the three.
+    case begin(message: Data)
+    /// The device's proof, sent only after the Mac's was checked.
+    case finish(attempt: Int, proof: Data)
+    /// The Mac's proof did not match the digits the person entered.
+    case reject(attempt: Int)
     case cancel
     case wait(shown: Bool, verified: Bool)
     case status
-
-    public var debugDescription: String { description }
-
-    public var description: String {
-        switch self {
-        case .verify: "verify"
-        case .cancel: "cancel"
-        case .wait: "wait"
-        case .status: "status"
-        }
-    }
 }
 
 /// Where a device's pairing request stands; once allowed, its client ID and certificate.
 public struct TrailRemotePairingOutcome: Codable, Hashable, Sendable {
     public enum State: String, Codable, Hashable, Sendable {
-        /// A nearby request that waits for the device's nonce.
-        case awaitingReveal
         case pending
         case allowed
         case refused
@@ -360,7 +347,8 @@ public struct TrailRemotePairingOutcome: Codable, Hashable, Sendable {
     public let shown: Bool
     public let codeVerified: Bool?
     public let attemptsExhausted: Bool
-    public let macNonce: Data?
+    /// The Mac's side of the attempt that `begin` started. Only in its answer.
+    public let attempt: TrailNearbyPairingAnswer?
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -371,7 +359,7 @@ public struct TrailRemotePairingOutcome: Codable, Hashable, Sendable {
         shown = try values.decode(Bool.self, forKey: .shown)
         codeVerified = try values.decodeIfPresent(Bool.self, forKey: .codeVerified)
         attemptsExhausted = try values.decodeIfPresent(Bool.self, forKey: .attemptsExhausted) ?? false
-        macNonce = try values.decodeIfPresent(Data.self, forKey: .macNonce)
+        attempt = try values.decodeIfPresent(TrailNearbyPairingAnswer.self, forKey: .attempt)
     }
 
     public init(
@@ -382,7 +370,7 @@ public struct TrailRemotePairingOutcome: Codable, Hashable, Sendable {
         shown: Bool = true,
         codeVerified: Bool? = nil,
         attemptsExhausted: Bool = false,
-        macNonce: Data? = nil
+        attempt: TrailNearbyPairingAnswer? = nil
     ) {
         self.requestID = requestID
         self.state = state
@@ -391,7 +379,19 @@ public struct TrailRemotePairingOutcome: Codable, Hashable, Sendable {
         self.shown = shown
         self.codeVerified = codeVerified
         self.attemptsExhausted = attemptsExhausted
-        self.macNonce = macNonce
+        self.attempt = attempt
+    }
+}
+
+/// What the Mac answers to the start of an attempt.
+public struct TrailNearbyPairingAnswer: Codable, Hashable, Sendable {
+    public let number: Int
+    /// Proves that the Mac knows the digits, to a device that entered the same ones.
+    public let proof: Data
+
+    public init(number: Int, proof: Data) {
+        self.number = number
+        self.proof = proof
     }
 }
 

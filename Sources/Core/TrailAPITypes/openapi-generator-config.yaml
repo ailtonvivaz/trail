@@ -49,8 +49,6 @@ typeOverrides:
     RemoteClientCertificate: TrailCoreAPI.Components.Schemas.RemoteClientCertificate
     RemoteNearbyPairingSubmission: TrailCoreAPI.Components.Schemas.RemoteNearbyPairingSubmission
     RemoteNearbyPairingTicket: TrailCoreAPI.Components.Schemas.RemoteNearbyPairingTicket
-    RemoteNearbyPairingReveal: TrailCoreAPI.Components.Schemas.RemoteNearbyPairingReveal
-    RemoteNearbyPairingRevealed: TrailCoreAPI.Components.Schemas.RemoteNearbyPairingRevealed
     RemoteNearbyPairingUpdate: TrailCoreAPI.Components.Schemas.RemoteNearbyPairingUpdate
     ClientKind: TrailCoreAPI.Components.Schemas.ClientKind
     DeviceDriversResponse: TrailCoreAPI.Components.Schemas.DeviceDriversResponse
