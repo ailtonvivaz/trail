@@ -280,6 +280,7 @@ fn request(action_id: &str, action: PlatformInputAction) -> PlatformInputActionR
         action,
         grounding: None,
         scrolls_past_screen_reader: false,
+        deadline: None,
     }
 }
 

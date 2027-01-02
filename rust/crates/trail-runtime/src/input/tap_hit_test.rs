@@ -8,6 +8,7 @@
 use trail_base::{TrailError, TrailErrorCode, TrailErrorDetail};
 
 use super::{ElementSignature, GroundedElement, UndispatchedInput};
+use crate::perception::PerceptionRole;
 use crate::screen::{ScreenPoint, ScreenRect};
 use crate::synchronization::ElementCoverage;
 
@@ -43,15 +44,14 @@ impl TapHitTest {
     pub const SCREEN_COVER: &str = "another screen";
 
     /// Whether `recipient`, what the app's own touch routing finds at `point`, is a screen drawn
-    /// over the target: a box without a name that holds the point and has the size of the viewport,
-    /// while the target does not. The size is what tells it from everything that takes a touch for
-    /// the target or lets it through: those answer the target, its content or a box of their own. A
-    /// panel still sliding keeps the size of the screen, wherever it is; the content of a list is
-    /// longer than the screen.
+    /// over the target: a box that holds the point and has the size of the viewport, while the target
+    /// does not, and that is not a container the target is in. The size is what tells it from
+    /// everything that takes a touch for the target or lets it through: those answer the target, its
+    /// content or a box of their own. A panel still sliding keeps the size of the screen, wherever it
+    /// is; the content of a list is longer than the screen.
     ///
-    /// A full-screen view with a role or a name (a map, a photo) says nothing: the routing can answer
-    /// it for a control drawn over it, and when it is the one on top the hit-test of accessibility
-    /// finds it too.
+    /// A full-screen view with a role (a map, a photo) says nothing: the routing can answer it for a
+    /// control drawn over it, and when it is the one on top the hit-test of accessibility finds it too.
     pub fn is_under_screen(
         grounding: &GroundedElement,
         recipient: &ElementSignature,
@@ -59,10 +59,11 @@ impl TapHitTest {
         viewport: &ScreenRect,
     ) -> bool {
         let frame = &recipient.frame_in_screen_points;
-        recipient.is_nameless_wrapper()
+        recipient.role == PerceptionRole::Other
             && Self::holds(frame, point)
             && Self::is_screen_sized(frame, viewport)
             && !Self::is_screen_sized(&grounding.signature.frame_in_screen_points, viewport)
+            && !grounding.has_named_ancestor(recipient)
     }
 
     fn is_screen_sized(frame: &ScreenRect, viewport: &ScreenRect) -> bool {

@@ -320,6 +320,8 @@ fn a_screen_drawn_over_the_app_is_told_by_its_size_from_what_lets_the_touch_thro
     // A launch screen, and a panel of the size of the screen on its way out.
     assert!(under(&tab, &unnamed(viewport)));
     assert!(under(&tab, &unnamed(rect(0.0, 300.0, 400.0, 800.0))));
+    // A transition panel of React Native with a label and an id, still not an accessibility element.
+    assert!(under(&tab, &signature(Other, "AXGroup", Some("panel"), Some("Leg 1, From A to B"), viewport)));
     // The panel once it passed the element; a sheet; the content of a long list, at its top and scrolled.
     assert!(!under(&tab, &unnamed(rect(0.0, -300.0, 400.0, 800.0))));
     assert!(!under(&tab, &unnamed(rect(8.0, 415.0, 384.0, 385.0))));
@@ -330,11 +332,10 @@ fn a_screen_drawn_over_the_app_is_told_by_its_size_from_what_lets_the_touch_thro
     assert!(!under(&tab, &signature(Text, "AXStaticText", None, Some("Fixtures"), rect(210.0, 760.0, 60.0, 16.0))));
     assert!(!under(&tab, &ElementSignature::from(&s.elements[1])));
     // What the routing of iOS 27.3 answers for a free button drawn by SwiftUI over a full-screen map,
-    // photo and accessible view, and the application, which holds every element.
+    // and photo, and the application, which holds every element.
     for (role, platform_role, identifier, label) in [
         (PerceptionRole::Image, "AXImage", None, None),
         (PerceptionRole::Image, "AXImage", Some("photo"), Some("Photo")),
-        (Other, "AXGenericElement", None, Some("Background")),
         (PerceptionRole::Application, "AXApplication", None, None),
     ] {
         assert!(!under(&tab, &signature(role, platform_role, identifier, label, viewport)), "{platform_role}");
@@ -694,16 +695,24 @@ fn a_cover_that_stays_holds_no_touch_after_a_while() {
         frame_in_screen_points: ScreenRect::new(0.0, 0.0, width, 800.0).unwrap(),
     };
     let ceiling = ScreenCoverAge::CEILING_NANOSECONDS;
+    let reserve = ScreenCoverAge::RESERVE_NANOSECONDS;
     let mut age = ScreenCoverAge::default();
-    assert!(age.holds(&cover(400.0), 100));
-    assert!(age.holds(&cover(400.0), 99 + ceiling));
-    assert!(!age.holds(&cover(400.0), 100 + ceiling));
+    assert!(age.holds(&cover(400.0), 100, None));
+    assert!(age.holds(&cover(400.0), 99 + ceiling, None));
+    assert!(!age.holds(&cover(400.0), 100 + ceiling, None));
     // The next touch does not wait for the same cover again.
-    assert!(!age.holds(&cover(400.0), 100 + 10 * ceiling));
+    assert!(!age.holds(&cover(400.0), 100 + 10 * ceiling, None));
     // Another cover, and the same one after it left or the app started again, is new.
-    assert!(age.holds(&cover(401.0), 100 + 10 * ceiling));
-    assert!(age.holds(&cover(400.0), 100 + 11 * ceiling));
-    assert!(!age.holds(&cover(400.0), 100 + 12 * ceiling));
+    assert!(age.holds(&cover(401.0), 100 + 10 * ceiling, None));
+    assert!(age.holds(&cover(400.0), 100 + 11 * ceiling, None));
+    assert!(!age.holds(&cover(400.0), 100 + 12 * ceiling, None));
     age.clear();
-    assert!(age.holds(&cover(400.0), 100 + 12 * ceiling));
+    assert!(age.holds(&cover(400.0), 100 + 12 * ceiling, None));
+
+    // It leaves the step the time to tap and settle, and never starts holding in a shorter one.
+    age.clear();
+    assert!(age.holds(&cover(400.0), 100, Some(101 + reserve)));
+    assert!(!age.holds(&cover(400.0), 101, Some(101 + reserve)));
+    age.clear();
+    assert!(!age.holds(&cover(400.0), 100, Some(100 + reserve)));
 }

@@ -627,6 +627,8 @@ enum Interference {
     FailOnce(Mutex<Option<TrailError>>),
     /// The input runs, then the plan's caller cancels it.
     Cancel(CancellationToken),
+    /// The input runs, and has to say that its step ends then.
+    EndsAt(u64),
 }
 
 #[async_trait]
@@ -640,6 +642,10 @@ impl ActionStepPerformer for InterferingPerformer {
                     Some(error) => Err(error),
                     None => self.base.perform_input(request).await,
                 }
+            }
+            Interference::EndsAt(deadline) => {
+                assert_eq!(request.deadline, Some(*deadline));
+                self.base.perform_input(request).await
             }
             Interference::Cancel(cancelled) => {
                 let receipt = self.base.perform_input(request).await?;
@@ -705,6 +711,23 @@ async fn a_step_stopped_by_a_screen_that_came_over_its_target_waits_again_and_ta
 
     assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
     assert_eq!(fixture.input_details(), ["element:tap"]);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_input_knows_when_its_step_ends() {
+    let fixture = fixture();
+    let plan = ActionPlan::new(vec![tap("Continue", 0, Some(2_000), Some(InputCompletionPolicy::dispatch()))]);
+    let result = fixture
+        .run_through(&plan, &[100], |access| {
+            (
+                InterferingPerformer { base: access, on_input: Interference::EndsAt(2_000_000_000) },
+                CancellationToken::new(),
+            )
+        })
+        .await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
     fixture.runtime.shutdown().await;
 }
 

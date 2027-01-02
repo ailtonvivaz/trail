@@ -328,7 +328,8 @@ impl ActionPlanExecutor {
                     )?
                     // The wait just read the target actionable: the action grounds on that reading.
                     .deciding_on(screen.clone())
-                    .retrying(retried);
+                    .retrying(retried)
+                    .until(deadline);
                     sent.store(true, Ordering::Release);
                     match self.performer.perform_input(request).await {
                         Ok(receipt) => break (receipt, screen),

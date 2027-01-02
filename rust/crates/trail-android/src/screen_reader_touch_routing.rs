@@ -100,5 +100,6 @@ fn physical(action: PhysicalInputAction, like: &PlatformInputActionRequest) -> P
         action: PlatformInputAction::Physical(action),
         grounding: None,
         scrolls_past_screen_reader: false,
+        deadline: like.deadline,
     }
 }

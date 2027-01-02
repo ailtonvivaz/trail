@@ -472,6 +472,8 @@ pub struct PlatformInputActionRequest {
     pub grounding: Option<Box<GroundedElement>>,
     /// See `InputActionRequest::scrolls_past_screen_reader`.
     pub scrolls_past_screen_reader: bool,
+    /// See `InputActionRequest::deadline`.
+    pub deadline: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -497,6 +499,9 @@ pub struct InputActionRequest {
     /// Another attempt at an action whose first attempt sent nothing (see [`UndispatchedInput`]):
     /// a video already keeps the action, from the first attempt, and keeps it once.
     pub retried: bool,
+    /// When the step this action belongs to ends, on the monotonic clock. A platform that holds the
+    /// touch for something to leave the screen touches before it.
+    pub deadline: Option<u64>,
 }
 
 fn is_canonical_uuid(id: &str) -> bool {
@@ -537,6 +542,7 @@ impl InputActionRequest {
             scrolls_past_screen_reader,
             decided_on: None,
             retried: false,
+            deadline: None,
         })
     }
 
@@ -551,6 +557,13 @@ impl InputActionRequest {
     #[must_use]
     pub fn retrying(mut self, retried: bool) -> Self {
         self.retried = retried;
+        self
+    }
+
+    /// The same request, in a step that ends at `deadline` (see [`Self::deadline`]).
+    #[must_use]
+    pub fn until(mut self, deadline: u64) -> Self {
+        self.deadline = Some(deadline);
         self
     }
 }

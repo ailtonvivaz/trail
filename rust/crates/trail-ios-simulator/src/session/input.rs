@@ -142,7 +142,7 @@ impl IosSimulatorSessionConnection {
                     )
                     .detail("actionId", request.action_id));
                 };
-                self.perform_element_action(action, &request.action_id, &grounding).await
+                self.perform_element_action(action, &request.action_id, &grounding, request.deadline).await
             }
         }
     }

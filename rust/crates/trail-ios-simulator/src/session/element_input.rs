@@ -35,7 +35,7 @@ pub(super) fn missing_hit_coverage(grounding: &GroundedElement) -> ElementCovera
 
 /// The screen drawn over the app that a touch on the element would land on. Accessibility does not
 /// see such a screen and answers the element under it, or nothing. UIKit answers a plain view as an
-/// `AXGroup`; a view that is an accessibility element, named or not, has another role.
+/// `AXGroup`, whatever its name; a view that is an accessibility element has another role.
 fn screen_over(
     grounding: &GroundedElement,
     occupants: &IosPointOccupants,
@@ -79,13 +79,14 @@ impl IosSimulatorSessionConnection {
         action: PlatformElementInputAction,
         action_id: &str,
         grounding: &GroundedElement,
+        deadline: Option<u64>,
     ) -> TrailResult<PlatformActionResult> {
         let reader = self.perception_reader()?;
         let resolution_started = now();
         let geometry = self.current_screen_geometry().await?;
         let point = IosAccessibilityElementTargeting::normalized_activation_point(grounding, &geometry)
             .ok_or_else(|| nowhere_to_tap(grounding, &geometry, action_id))?;
-        self.require_uncovered(grounding, point, reader.as_ref(), geometry, action_id).await?;
+        self.require_uncovered(grounding, point, reader.as_ref(), geometry, action_id, deadline).await?;
         let resolution_nanoseconds = now() - resolution_started;
 
         let mut resolution = InputResolution::new(InputResolutionMethod::LiveResolvedPoint);
@@ -208,6 +209,7 @@ impl IosSimulatorSessionConnection {
         reader: &dyn IosAccessibilitySurfaceReading,
         geometry: ScreenGeometry,
         action_id: &str,
+        deadline: Option<u64>,
     ) -> TrailResult<()> {
         let element_id = &grounding.element_id;
         let occupants = loop {
@@ -221,7 +223,7 @@ impl IosSimulatorSessionConnection {
                 .detail("reason", "hit_test_failed")
                 .detail("cause", error.code.as_str())
             })?;
-            if !self.is_held_by_cover(grounding, &occupants, &geometry) {
+            if !self.is_held_by_cover(grounding, &occupants, &geometry, deadline) {
                 break occupants;
             }
             if !may_let_through(grounding, &occupants) {
@@ -284,13 +286,14 @@ impl IosSimulatorSessionConnection {
         grounding: &GroundedElement,
         occupants: &IosPointOccupants,
         geometry: &ScreenGeometry,
+        deadline: Option<u64>,
     ) -> bool {
         let mut age = locked(&self.cover_age);
         let Some(cover) = screen_over(grounding, occupants, geometry) else {
             age.clear();
             return false;
         };
-        age.holds(&cover, now()) || !may_let_through(grounding, occupants)
+        age.holds(&cover, now(), deadline) || !may_let_through(grounding, occupants)
     }
 
     /// The element wait reads the element on Perception, which on iOS is the host accessibility
@@ -304,7 +307,8 @@ impl IosSimulatorSessionConnection {
             return Ok(None);
         };
         let occupants = reader.occupants_at_point(self.udid(), point, geometry).await?;
-        if self.is_held_by_cover(grounding, &occupants, &geometry) {
+        // One that may let touches through does not end a wait: the tap holds for it, within its step.
+        if self.is_held_by_cover(grounding, &occupants, &geometry, None) && !may_let_through(grounding, &occupants) {
             return Ok(Some(ElementCoverage::UnderScreen));
         }
         let Some(occupant) = occupants.element else {
@@ -461,12 +465,23 @@ mod tests {
         };
         // The launch screen and the transition panel, as iOS 27.3 answers them.
         assert!(under("AXGroup", None));
+        // The transition panel of React Native with a label and an id.
+        assert!(under("AXGroup", Some("Leg 1, From A to B")));
         // A free button over a full-screen map, photo and accessible view, named or not.
         assert!(!under("AXImage", None));
         assert!(!under("AXImage", Some("Photo")));
         assert!(!under("AXGenericElement", Some("Background")));
         assert!(!under("AXGenericElement", None));
         assert_eq!(screen_over(&grounding, &IosPointOccupants::default(), &geometry), None);
+        // A free button over, or inside, a full-screen view with a name: iOS answers its text.
+        let text = IosAccessibilityCandidate {
+            role: Some("AXStaticText".to_owned()),
+            label: Some("Target".to_owned()),
+            frame_in_screen_points: Some(ScreenRect::new(156.7, 428.3, 88.7, 17.0).unwrap()),
+            ..IosAccessibilityCandidate::default()
+        };
+        let occupants = IosPointOccupants { element: None, touch_recipient: Some(text) };
+        assert_eq!(screen_over(&grounding, &occupants, &geometry), None);
     }
 
     #[test]
