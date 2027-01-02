@@ -37,8 +37,10 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-rustix = {version="1",features=["fs"]}
+rustix = {version="1",features=["fs","process"]}
 
 [dev-dependencies]
+trail-test-features.workspace = true
+trail-base = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

@@ -75,6 +75,10 @@ impl InstanceEngine for AndroidInstanceEngine {
     }
 
     async fn recover(&self) -> TrailResult<()> {
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(package) = &self.managed {
+            package.sweep().await;
+        }
         trail_instance::recover_owners(&self.directory, |file| lifecycle::recover(file, self.clock.clone())).await
     }
 

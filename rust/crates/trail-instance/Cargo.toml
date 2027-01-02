@@ -15,6 +15,7 @@ workspace = true
 [dependencies]
 trail-base.workspace = true
 trail-diagnostics.workspace = true
+trail-host.workspace = true
 trail-network.workspace = true
 trail-application.workspace = true
 trail-device.workspace = true
@@ -36,12 +37,12 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }
-trail-host.workspace = true
 flate2 = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "http2", "macos-system-configuration"] }
 tar = { version = "0.4", default-features = false }
 tempfile.workspace = true
 
 [dev-dependencies]
+trail-test-features.workspace = true
 trail-base = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

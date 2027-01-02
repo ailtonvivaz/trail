@@ -47,6 +47,8 @@ pub struct IosInstanceEngine {
     managed: Option<trail_instance::packages::EnginePackage>,
     directory: PathBuf,
     clock: SharedClock,
+    /// Apps a lost daemon left that only an installed engine can close. The next open retries them.
+    abandoned: Mutex<Vec<PathBuf>>,
 }
 
 impl IosInstanceEngine {
@@ -62,6 +64,23 @@ impl IosInstanceEngine {
             managed: None,
             directory,
             clock,
+            abandoned: Mutex::default(),
+        }
+    }
+
+    /// Closes what the start could not, now that the engine is here. Each record gets one more try.
+    async fn recover_abandoned(&self) {
+        let abandoned = std::mem::take(&mut *self.abandoned.lock().await);
+        for file in abandoned {
+            let recovered = async {
+                match Journal::read(file)? {
+                    Some(journal) => lifecycle::recover(&self.engine, journal, self.clock.clone()).await,
+                    None => Ok(()),
+                }
+            };
+            if let Err(error) = recovered.await {
+                LOG.debug("Could not close an abandoned iOS app", &[("error.code", LogValue::public(error.code))]);
+            }
         }
     }
 
@@ -118,9 +137,16 @@ impl InstanceEngine for IosInstanceEngine {
 
     async fn recover(&self) -> TrailResult<()> {
         handoff::sweep(&self.directory);
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        if let Some(package) = &self.managed {
+            package.sweep().await;
+        }
         trail_instance::recover_owners(&self.directory, |file| async move {
-            if let Some(journal) = Journal::read(file)? {
-                self.engine.verify().await?;
+            if let Some(journal) = Journal::read(file.clone())? {
+                if let Err(error) = self.engine.verify().await {
+                    self.abandoned.lock().await.push(file);
+                    return Err(error);
+                }
                 lifecycle::recover(&self.engine, journal, self.clock.clone()).await?;
             }
             Ok(())
@@ -140,6 +166,7 @@ impl InstanceEngine for IosInstanceEngine {
         }
         let usage = self.lease().await;
         self.engine.verify().await?;
+        self.recover_abandoned().await;
         if !path.symlink_metadata().is_ok_and(|m| m.is_dir())
             || !path.join("Info.plist").symlink_metadata().is_ok_and(|m| m.is_file())
         {

@@ -4718,6 +4718,7 @@ dependencies = [
  "trail-location",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -5375,6 +5376,7 @@ dependencies = [
  "trail-screen-recording",
  "trail-session",
  "trail-stream",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -5885,6 +5887,7 @@ dependencies = [
  "trail-location",
  "trail-logging",
  "trail-runtime",
+ "trail-test-features",
  "trail-tools",
  "uuid",
 ]
@@ -6621,6 +6624,7 @@ dependencies = [
  "indexmap",
  "lazy_static",
  "libc",
+ "linux-raw-sys",
  "log",
  "mdns-sd",
  "memchr",
@@ -6689,6 +6693,7 @@ dependencies = [
  "windows-sys 0.61.2",
  "x509-cert",
  "yoke",
+ "zeno",
  "zerofrom",
  "zeroize",
 ]

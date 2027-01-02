@@ -1,5 +1,6 @@
 //! The cold launcher execs the runtime in place. Record the child before releasing the
-//! launch gate. Only that live Child handle can force an exit, never a recovered PID.
+//! launch gate. A running instance is forced to exit through that live Child handle. One left by a
+//! lost daemon is forced by PID only right after its recorded start identity matched again.
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -19,6 +20,8 @@ use crate::{LOG, surface};
 
 const PROBE: Duration = Duration::from_millis(80);
 const STOP: Duration = Duration::from_secs(4);
+/// How long an abandoned app has to close by itself.
+const QUIT: Duration = Duration::from_secs(8);
 
 pub(crate) fn cancelled() -> TrailError {
     TrailError::new(TrailErrorCode::Cancelled, "Opening the app instance was cancelled.")
@@ -228,31 +231,139 @@ pub(crate) async fn recover(file: PathBuf, clock: SharedClock) -> TrailResult<()
     let Some(journal) = Journal::load(file)? else {
         return Ok(());
     };
-    if let Some(process) = &journal.record.process {
-        let deadline = monotonic_deadline(Duration::from_secs(8), clock.now());
-        let mut requested = false;
-        loop {
-            match identity::evidence(process.pid, &process.start) {
-                IdentityEvidence::MismatchProven => break,
-                IdentityEvidence::Indeterminate(_) => return Err(cleanup_required()),
-                IdentityEvidence::Matching => {}
-            }
-            if clock.now() >= deadline {
-                return Err(cleanup_required());
-            }
-            if !requested && let Some(port) = journal.port()? {
-                connect(&journal, port).await?.quit().await?;
-                requested = true;
-            }
-            clock.sleep_for(PROBE).await;
-        }
+    if journal.record.process.is_some() {
+        stop_abandoned(&journal, &clock).await?;
     }
     clear(journal).await
+}
+
+/// Ends the app a lost daemon left running.
+async fn stop_abandoned(journal: &Journal, clock: &SharedClock) -> TrailResult<()> {
+    let Some(process) = &journal.record.process else { return Ok(()) };
+    // An app that answers closes by itself. One that is stuck, or whose control is gone, must
+    // not keep its memory and its data until the Mac restarts.
+    let mut quitting = std::pin::pin!(ask_to_quit(journal, clock));
+    let deadline = monotonic_deadline(QUIT, clock.now());
+    let mut asked = false;
+    while alive(process)? && clock.now() < deadline {
+        tokio::select! {
+            biased;
+            () = &mut quitting, if !asked => asked = true,
+            () = clock.sleep_for(PROBE) => {}
+        }
+    }
+    if !alive(process)? {
+        return Ok(());
+    }
+    LOG.debug("Forcing an abandoned Android app instance to exit", &[]);
+    force_exit(process)?;
+    let deadline = monotonic_deadline(STOP, clock.now());
+    while alive(process)? {
+        if clock.now() >= deadline {
+            return Err(cleanup_required());
+        }
+        clock.sleep_for(PROBE).await;
+    }
+    Ok(())
+}
+
+/// Whether the recorded process still runs. One that cannot be identified is left alone.
+fn alive(process: &Process) -> TrailResult<bool> {
+    match identity::evidence(process.pid, &process.start) {
+        IdentityEvidence::Matching => Ok(true),
+        IdentityEvidence::MismatchProven => Ok(false),
+        IdentityEvidence::Indeterminate(_) => Err(cleanup_required()),
+    }
+}
+
+/// Waits for the app's control port and asks once. A refusal only means that the exit is forced.
+async fn ask_to_quit(journal: &Journal, clock: &SharedClock) {
+    let quit = async {
+        let port = loop {
+            match journal.port()? {
+                Some(port) => break port,
+                None => clock.sleep_for(PROBE).await,
+            }
+        };
+        connect(journal, port).await?.quit().await
+    };
+    if let Err(error) = quit.await {
+        LOG.debug("An abandoned Android app instance did not quit", &[("error.code", LogValue::public(error.code))]);
+    }
+}
+
+fn force_exit(process: &Process) -> TrailResult<()> {
+    use rustix::process::{Pid, Signal, kill_process};
+    let pid = i32::try_from(process.pid).ok().and_then(Pid::from_raw).ok_or_else(cleanup_required)?;
+    // The PID may belong to another program by now: look again right before the signal.
+    if !alive(process)? {
+        return Ok(());
+    }
+    match kill_process(pid, Signal::KILL) {
+        Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+        Err(error) => {
+            LOG.debug(
+                "An abandoned Android app instance could not be stopped",
+                &[("errno", LogValue::public(error.raw_os_error()))],
+            );
+            Err(cleanup_required())
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
 mod instance_tests {
     use super::*;
+    use std::sync::Arc;
+
+    /// An app that never answers: a program of this test, whose control port is not a file.
+    fn stuck(start: impl FnOnce(u32) -> String) -> (tempfile::TempDir, std::process::Child, Journal) {
+        let root = tempfile::tempdir().unwrap();
+        let child = std::process::Command::new("/bin/sleep").arg("600").spawn().unwrap();
+        let pid = child.id();
+        std::fs::create_dir_all(root.path().join(format!("state/tmp/{pid}/control.port"))).unwrap();
+        let record = serde_json::from_value(serde_json::json!({
+            "name": "a".repeat(32), "root": root.path(), "token": "b".repeat(64), "volume": 0, "inode": 1,
+            "process": {"pid": pid, "start": start(pid)}
+        }))
+        .unwrap();
+        let journal = Journal { path: root.path().join("owner.json"), root: root.path().to_owned(), record };
+        (root, child, journal)
+    }
+
+    #[tokio::test]
+    async fn a_stuck_app_of_a_lost_daemon_is_forced_to_exit_after_its_time_to_close() {
+        use std::os::unix::process::ExitStatusExt;
+
+        let (_root, mut child, journal) = stuck(|pid| identity::process_start_identity(pid).unwrap());
+        let clock = Arc::new(trail_base::testing::FakeRuntimeClock::new(1));
+        let shared: SharedClock = clock.clone();
+        let mut stopping = tokio::spawn(async move { stop_abandoned(&journal, &shared).await });
+        clock.wait_for_pending_sleeps(1).await;
+        assert!(child.try_wait().unwrap().is_none());
+        clock.advance_by(QUIT.as_nanos() as u64);
+        let status = tokio::task::spawn_blocking(move || child.wait()).await.unwrap().unwrap();
+        assert_eq!(status.signal(), Some(9));
+        // It may have looked once before the process was gone.
+        let result = loop {
+            tokio::select! {
+                biased;
+                result = &mut stopping => break result.unwrap(),
+                () = clock.wait_for_pending_sleeps(1) => clock.advance_by(PROBE.as_nanos() as u64),
+            }
+        };
+        result.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_process_that_only_reuses_the_number_is_never_stopped() {
+        let (_root, mut child, journal) = stuck(|_| "another start".to_owned());
+        let clock: SharedClock = Arc::new(trail_base::testing::FakeRuntimeClock::new(1));
+        stop_abandoned(&journal, &clock).await.unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
 
     #[test]
     fn an_instance_has_no_time_limit() {

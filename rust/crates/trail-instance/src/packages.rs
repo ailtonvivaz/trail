@@ -13,7 +13,7 @@ use flate2::read::GzDecoder;
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
-use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
+use tokio::sync::{Mutex, OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock};
 use tokio_util::sync::CancellationToken;
 use trail_base::TrailResult;
 use trail_device::{
@@ -26,6 +26,9 @@ static LOG: Logger = Logger::new(Area::Runtime, "app-instance-engine");
 
 /// The component id of an engine in platform setup.
 pub const COMPONENT: &str = "app-instance";
+
+const INSTALL: &str = "install";
+const REMOVE: &str = "remove";
 
 /// One release Trail knows how to check and drive.
 pub struct EngineRelease {
@@ -51,6 +54,8 @@ pub struct EnginePackage {
     release: &'static EngineRelease,
     root: PathBuf,
     usage: Arc<RwLock<()>>,
+    /// Held by whoever changes the copies, so a sweep never takes the folder of a running change.
+    changing: Arc<Mutex<()>>,
 }
 
 /// An engine, installed by Trail or supplied by a developer. The two never mix.
@@ -117,7 +122,7 @@ fn transport(error: reqwest::Error) -> Failure {
 
 impl EnginePackage {
     pub fn new(release: &'static EngineRelease, root: PathBuf) -> Self {
-        Self { release, root, usage: Arc::default() }
+        Self { release, root, usage: Arc::default(), changing: Arc::default() }
     }
 
     pub fn release(&self) -> &'static EngineRelease {
@@ -136,6 +141,50 @@ impl EnginePackage {
     /// Keeps the engine in place while an app uses it.
     pub async fn lease(&self) -> OwnedRwLockReadGuard<()> {
         self.usage.clone().read_owned().await
+    }
+
+    /// Where a change keeps what it has not finished, with the engine's name: the folder is shared.
+    fn temporary(&self, change: &str) -> Result<tempfile::TempDir, Failure> {
+        tempfile::Builder::new().prefix(&self.prefix(change)).tempdir_in(&self.root).map_err(disk)
+    }
+
+    fn prefix(&self, change: &str) -> String {
+        format!(".{change}-{}-", self.release.name)
+    }
+
+    /// Deletes what an interrupted change left. Nothing to do while another one runs.
+    pub async fn sweep(&self) {
+        if let Ok(changing) = self.changing.try_lock() {
+            self.sweep_abandoned(&changing).await;
+        }
+    }
+
+    async fn sweep_abandoned(&self, _changing: &tokio::sync::MutexGuard<'_, ()>) {
+        let (root, prefixes) = (self.root.clone(), [self.prefix(INSTALL), self.prefix(REMOVE)]);
+        let swept = tokio::task::spawn_blocking(move || {
+            if let Err(error) = trail_host::secure_fs::validate_private_directory(&root) {
+                LOG.debug("No engine folder to sweep", &[("error", LogValue::error(&error))]);
+                return Ok(());
+            }
+            for entry in fs::read_dir(&root)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                let abandoned =
+                    name.to_str().is_some_and(|name| prefixes.iter().any(|prefix| name.starts_with(prefix)));
+                // The entry's own type: a link is never followed.
+                if abandoned && entry.file_type()?.is_dir() {
+                    fs::remove_dir_all(entry.path())?;
+                }
+            }
+            Ok::<_, io::Error>(())
+        })
+        .await;
+        match swept.map_err(io::Error::other).flatten() {
+            Ok(()) => {}
+            Err(error) => {
+                LOG.warning("Cannot delete an interrupted engine change", &[("error", LogValue::error(&error))])
+            }
+        }
     }
 
     /// The copies of this engine in the folder, of any version, with that version.
@@ -170,11 +219,13 @@ impl EnginePackage {
             return Err(failure(Class::Tool, "License not accepted"));
         }
         trail_host::secure_fs::create_directory_in_shared_place(&self.root).map_err(disk)?;
+        let changing = self.changing.lock().await;
+        self.sweep_abandoned(&changing).await;
         // Say it before a long download. The copies stay usable until the new one is ready.
         drop(self.unused("installing another copy")?);
         let archive = download(self.release, &self.root, &progress).await?;
         progress(PlatformSetupProgress::new(PlatformSetupPhase::Installing));
-        let stage = tempfile::Builder::new().prefix(".install-").tempdir_in(&self.root).map_err(disk)?;
+        let stage = self.temporary(INSTALL)?;
         let cancel = CancellationToken::new();
         let _guard = cancel.clone().drop_guard();
         let release = self.release;
@@ -205,6 +256,8 @@ impl EnginePackage {
 
     /// Removes every copy Trail installed.
     pub async fn remove(&self) -> Result<(), Failure> {
+        let changing = self.changing.lock().await;
+        self.sweep_abandoned(&changing).await;
         let trash = {
             let _unused = self.unused("removing it")?;
             trail_host::secure_fs::validate_private_directory(&self.root).map_err(disk)?;
@@ -218,7 +271,7 @@ impl EnginePackage {
     }
 
     fn set_aside(&self) -> Result<(tempfile::TempDir, Vec<(PathBuf, PathBuf)>), Failure> {
-        let trash = tempfile::Builder::new().prefix(".remove-").tempdir_in(&self.root).map_err(disk)?;
+        let trash = self.temporary(REMOVE)?;
         let mut moved = Vec::new();
         for (path, version) in self.copies() {
             let aside = trash.path().join(version);
@@ -531,5 +584,38 @@ mod tests {
         engine.0.remove().await.unwrap();
         assert!(engine.0.copies().is_empty());
         assert!(engine.0.remove().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_change_is_swept_without_touching_a_running_one_or_the_other_engine() {
+        let (home, engine) = fixture();
+        copy(&engine, "2.0", "engine");
+        let outside = home.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("file"), "kept").unwrap();
+        let root = engine.0.root();
+        for abandoned in [".install-engine-a", ".remove-engine-b", ".install-other-c"] {
+            fs::create_dir(root.join(abandoned)).unwrap();
+            fs::write(root.join(abandoned).join("file"), "part").unwrap();
+        }
+        symlink(&outside, root.join(".remove-engine-link")).unwrap();
+        let names = || {
+            let mut names: Vec<_> =
+                fs::read_dir(root).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+            names.sort();
+            names
+        };
+        let before = names();
+        let changing = engine.0.changing.lock().await;
+        engine.0.sweep().await;
+        assert_eq!(names(), before);
+        drop(changing);
+        engine.0.sweep().await;
+        assert_eq!(names(), [".install-other-c", ".remove-engine-link", RELEASE.directory]);
+        assert_eq!(fs::read_to_string(outside.join("file")).unwrap(), "kept");
+
+        fs::create_dir(root.join(".install-engine-d")).unwrap();
+        engine.0.remove().await.unwrap();
+        assert_eq!(names(), [".install-other-c", ".remove-engine-link"]);
     }
 }

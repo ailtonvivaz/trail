@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 
 #[test]
 fn hello_requires_identity_offline_mode_and_all_advertised_commands() {
@@ -159,4 +160,51 @@ async fn a_connected_launch_is_refused_before_anything_starts() {
     assert_eq!(error.code, TrailErrorCode::CapabilityUnavailable);
     assert_eq!(error.detail_value("reason"), Some("instance_offline_only"));
     assert!(!directory.exists());
+}
+
+#[tokio::test]
+async fn an_app_left_without_its_engine_is_closed_by_the_first_open_after_the_installation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = tempfile::tempdir().unwrap();
+    let directory = folder.path().join("instances");
+    DaemonSecureFile::prepare_directory(&directory).unwrap();
+    let (name, launch) = ("a".repeat(32), "b".repeat(32));
+    let record = json!({"owner":"c".repeat(64),"launch":launch,"name":name,"bundle":"com.example.app",
+        "build":"d".repeat(64),"target":null,"renew":null,"driver":null,"action":null,"dispose":null});
+    let owner = directory.join(format!("owner-{name}.json"));
+    DaemonSecureFile::write_atomically(record.to_string().as_bytes(), &owner).unwrap();
+
+    let package = folder.path().join("package");
+    let mut engine = IosInstanceEngine::new(directory, trail_base::ContinuousRuntimeClock::shared());
+    engine.engine.binary = package.join("bin/appsim");
+    assert!(engine.recover().await.is_err());
+    assert!(owner.exists());
+
+    // An engine that knows of no run, and says so for the launch the record names.
+    let script = format!(
+        r#"#!/bin/sh
+read -r line
+id=$(printf %s "$line" | sed 's/.*"id":"\([0-9a-f]*\)".*/\1/')
+case "$line" in
+*'"cmd":"list"'*) printf '{{"v":1,"id":"%s","ok":[]}}\n' "$id" ;;
+*) printf '{{"v":1,"id":"%s","ticket":"{launch}","ok":{{"state":"canceled"}}}}\n' "$id" ;;
+esac
+"#
+    );
+    let inventory = json!({"version": VERSION}).to_string();
+    std::fs::create_dir_all(package.join("bin")).unwrap();
+    std::fs::write(&engine.engine.binary, &script).unwrap();
+    std::fs::set_permissions(&engine.engine.binary, PermissionsExt::from_mode(0o700)).unwrap();
+    std::fs::write(package.join("inventory.json"), &inventory).unwrap();
+    let digest = |text: &str| format!("{:x}", Sha256::digest(text));
+    let sums = format!("{}  bin/appsim\n{}  inventory.json\n", digest(&script), digest(&inventory));
+    std::fs::write(package.join("SHA256SUMS"), &sums).unwrap();
+    engine.engine.manifest = digest(&sums);
+
+    let id = DeviceId::new(DeviceNamespace::IosInstance, "e".repeat(32)).unwrap();
+    let missing = folder.path().join("Example.app");
+    let error = engine.open(&missing, &id, Default::default(), CancellationToken::new()).await.err().unwrap();
+    assert_eq!(error.code, TrailErrorCode::InvalidArgument);
+    assert!(!owner.exists());
 }
