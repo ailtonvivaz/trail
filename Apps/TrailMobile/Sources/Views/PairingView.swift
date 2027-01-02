@@ -76,8 +76,6 @@ struct PairingView: View {
     }
 
     private var stepDetent: PresentationDetent {
-        if case .nearby(_, .entering) = store.pairing { return .large }
-        if case .nearby(_, .verifying) = store.pairing { return .large }
         // Until the step is measured the sheet stays whole, then goes to the step's height in one
         // move (never through a guessed height in between).
         if dynamicTypeSize.isAccessibilitySize || sheetHeight == 0 { return .large }
@@ -766,7 +764,8 @@ private struct PairingStage<Details: View, Actions: View>: View {
                 // standard margin keeps the last button off the edge. No width cap here or on
                 // the contents: a cap narrower than the sheet adds to the side margin, which then
                 // differs from the bottom one.
-                .modifier(BottomMarginWithoutSafeArea(bottomInset: bottomInset))
+                // The keyboard of the code entry counts as safe area too, and holds nothing off itself.
+                .modifier(BottomMarginWithoutSafeArea(bottomInset: link == .entering ? 0 : bottomInset))
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { actionsHeight = $0 }
         }
         .background {
