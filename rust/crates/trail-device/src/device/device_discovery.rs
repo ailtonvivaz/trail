@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use async_trait::async_trait;
 use tokio::task::JoinSet;
@@ -64,14 +66,18 @@ impl ProviderOutcome {
 #[derive(Clone)]
 pub struct DeviceDiscovery {
     providers: Vec<Arc<dyn DeviceDiscoveryProvider>>,
+    /// Set by the first discovery, whose cost per platform goes to the log: a cold host toolchain
+    /// makes it many times slower than the ones after it.
+    discovered: Arc<AtomicBool>,
 }
 
 impl DeviceDiscovery {
     pub fn new(providers: Vec<Arc<dyn DeviceDiscoveryProvider>>) -> Self {
-        Self { providers }
+        Self { providers, discovered: Arc::default() }
     }
 
     pub async fn discover(&self) -> DeviceDiscoverySnapshot {
+        let first = !self.discovered.swap(true, Ordering::Relaxed);
         let mut group = JoinSet::new();
         let mut names = std::collections::HashMap::new();
         for provider in &self.providers {
@@ -79,7 +85,10 @@ impl DeviceDiscovery {
             let adapter_id = provider.adapter_id();
             let name = adapter_id.clone();
             let handle = group.spawn(async move {
-                if let HostPlatformConfiguration::NotConfigured(setup) = provider.host_platform_configuration().await {
+                let started = Instant::now();
+                let configuration = provider.host_platform_configuration().await;
+                let configured = started.elapsed();
+                if let HostPlatformConfiguration::NotConfigured(setup) = configuration {
                     return ProviderOutcome {
                         adapter_id,
                         devices: Vec::new(),
@@ -87,7 +96,18 @@ impl DeviceDiscovery {
                         not_configured: Some(setup),
                     };
                 }
-                match provider.discover_devices().await {
+                let listed = provider.discover_devices().await;
+                if first {
+                    LOG.debug(
+                        "First discovery",
+                        &[
+                            ("adapter", LogValue::id(&adapter_id)),
+                            ("configurationMilliseconds", LogValue::public(configured.as_millis())),
+                            ("milliseconds", LogValue::public(started.elapsed().as_millis())),
+                        ],
+                    );
+                }
+                match listed {
                     Ok(devices) => ProviderOutcome { adapter_id, devices, diagnostic: None, not_configured: None },
                     Err(error) => ProviderOutcome::failed(adapter_id, error.code.as_str()),
                 }

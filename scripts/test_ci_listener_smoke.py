@@ -12,9 +12,7 @@ CLI = r"""
 set -eu
 cd "$TRAIL_HOME"
 registry=runtime/registry-v1.json
-echo "trail $*" >> calls
-case "$1 ${2:-}" in
-  "--version ") echo "trail 0.0.0" ;;
+case "$1 $2" in
   "daemon start")
     if [[ "$MODE" == broken ]]; then
       mkdir -p logs
@@ -63,16 +61,6 @@ case "$1 ${2:-}" in
 esac
 """
 
-DAEMON = r"""
-set -eu
-echo "traild $*" >> "$TRAIL_HOME/calls"
-if [[ "$MODE" == deaf ]]; then
-  exit 0
-fi
-echo "traild: daemon_unavailable: The Trail daemon could not start or shut down cleanly." >&2
-exit 1
-"""
-
 SIXTY_FOUR_HEX = "ab" * 32
 
 # Advance shutdown only when the smoke checks for completion. No wall-clock delay.
@@ -94,7 +82,7 @@ class ListenerSmokeTests(unittest.TestCase):
             (home / "runtime").mkdir()
             tools = home / "test tools"
             tools.mkdir()
-            for name, body in (("trail", CLI), ("traild", DAEMON), ("sleep", WAIT)):
+            for name, body in (("trail", CLI), ("sleep", WAIT)):
                 executable = tools / name
                 executable.write_text("#!/bin/bash\n" + body)
                 executable.chmod(0o755)
@@ -102,12 +90,9 @@ class ListenerSmokeTests(unittest.TestCase):
                        PATH=str(tools) + os.pathsep + os.environ["PATH"])
             result = subprocess.run(["bash", str(SMOKE), str(tools)], env=env, capture_output=True,
                                     text=True, timeout=20)
-
-            def lines(name):
-                return (home / name).read_text().splitlines() if (home / name).exists() else []
-
-            self.calls = lines("calls")
-            return result, len(lines("starts")), len(lines("waits"))
+            starts = (home / "starts").read_text().splitlines() if (home / "starts").exists() else []
+            waits = (home / "waits").read_text().splitlines() if (home / "waits").exists() else []
+            return result, len(starts), len(waits)
 
     def test_every_restart_waits_for_shutdown_including_the_last_cycle(self):
         result, starts, waits = self.run_smoke("delayed")
@@ -126,17 +111,11 @@ class ListenerSmokeTests(unittest.TestCase):
         self.assertIn("remained after authenticated shutdown", result.stderr)
         self.assertEqual(starts, 2)
 
-    def test_each_executable_runs_once_before_the_first_daemon_start(self):
+    def test_a_passing_run_reports_where_the_daemon_spent_its_start(self):
         result, _, _ = self.run_smoke("delayed")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.calls[:3], ["trail --version", "traild --version", "trail daemon start"])
         self.assertIn("Daemon listening", result.stdout)
-
-    def test_a_daemon_that_does_not_refuse_the_argument_fails_the_smoke(self):
-        result, starts, _ = self.run_smoke("deaf")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("traild did not refuse an argument", result.stderr)
-        self.assertEqual(starts, 0)
+        self.assertIn("First device list took", result.stderr)
 
     def test_a_failed_start_prints_the_daemon_log_without_the_token(self):
         result, _, _ = self.run_smoke("broken")

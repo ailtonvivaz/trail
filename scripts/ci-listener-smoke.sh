@@ -18,15 +18,10 @@ fi
 
 bin_path="${1:-rust/target/debug}"
 trail="$bin_path/trail"
-traild="$bin_path/traild"
 registry="$TRAIL_HOME/runtime/registry-v1.json"
 
 if [[ ! -x "$trail" ]]; then
   echo "Trail CLI executable not found at $trail" >&2
-  exit 2
-fi
-if [[ ! -x "$traild" ]]; then
-  echo "Trail daemon executable not found at $traild" >&2
   exit 2
 fi
 
@@ -41,14 +36,18 @@ registry_pid() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["pid"])' "$registry"
 }
 
-# The daemon's and the client's own lines say where the time of a failed start went. A token is 64
-# hexadecimal digits: nothing that long leaves the runner.
+# A token is 64 hexadecimal digits: nothing that long leaves the runner.
+redact() {
+  sed -E 's/[0-9a-f]{64,}/<redacted>/g'
+}
+
+# The daemon's and the client's own lines say where the time of a failed start went.
 print_logs() {
   local log
   for log in "$TRAIL_HOME"/logs/daemon*.log "$TRAIL_HOME"/logs/cli*.log; do
     [[ -f "$log" ]] || continue
     echo "--- ${log##*/}, last 200 lines" >&2
-    tail -n 200 "$log" | sed -E 's/[0-9a-f]{64,}/<redacted>/g' >&2
+    tail -n 200 "$log" | redact >&2
   done
 }
 
@@ -91,28 +90,15 @@ stop_and_wait() {
   fi
 }
 
-# macOS checks a newly built executable the first time it runs, which can take seconds for a debug
-# build. Running each one here keeps that wait out of the deadline of `daemon start`.
-TIMEFORMAT='First run of trail took %R s'
-time "$trail" --version
-# traild takes no arguments: it refuses one and exits before it touches TRAIL_HOME.
-TIMEFORMAT='First run of traild took %R s'
-time { refusal="$("$traild" --version 2>&1)" && status=0 || status=$?; }
-if [[ "$status" != 1 || "$refusal" != *"traild: daemon_unavailable:"* ]]; then
-  echo "traild did not refuse an argument and exit (status $status): $refusal" >&2
-  exit 1
-fi
-
 TIMEFORMAT='First daemon start took %R s'
 time start_daemon
-# How much of that the daemon itself spent.
-grep -hE 'Daemon (starting|listening)' "$TRAIL_HOME"/logs/daemon*.log | sed -E 's/[0-9a-f]{64,}/<redacted>/g'
 "$trail" daemon status | grep -F "Trail daemon is running."
 
 daemon_pid="$(registry_pid)"
 token_relative_path="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tokenRelativePath"])' "$registry")"
 
-devices="$("$trail" devices --json)"
+TIMEFORMAT='First device list took %R s'
+time { devices="$("$trail" devices --json)"; }
 grep -F '"status":"success"' <<<"$devices"
 if [[ "$host" == "Linux" ]]; then
   grep -F '"devices":[]' <<<"$devices"
@@ -121,6 +107,9 @@ fi
 sessions="$("$trail" sessions --json)"
 grep -F '"status":"success"' <<<"$sessions"
 grep -F '"sessions":[]' <<<"$sessions"
+
+# Where the start and the first discovery spent their time, by the daemon's own lines.
+grep -hE 'Daemon (starting|listening)|Startup step|First discovery' "$TRAIL_HOME"/logs/daemon*.log | redact
 
 stop_and_wait "$daemon_pid"
 
