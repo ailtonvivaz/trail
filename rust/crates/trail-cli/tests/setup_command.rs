@@ -104,6 +104,7 @@ fn job(phase: TrailPlatformSetupPhase) -> TrailPlatformSetupJob {
         step_index: None,
         resumable: false,
         bytes_resumed_from: None,
+        component: None,
     }
 }
 
@@ -435,6 +436,66 @@ async fn an_optional_download_names_its_source_and_license_without_changing_read
     );
 }
 
+#[tokio::test]
+async fn an_unusable_copy_of_an_engine_says_whether_it_is_old_or_damaged() {
+    for (version, expected) in
+        [("1.1", "1.1 is out of date, install the new version"), ("1.2", "1.2 is damaged, install it again")]
+    {
+        let mut ios = bare_entry(DevicePlatform::Ios, TrailPlatformSetupStatus::Ready, None);
+        ios.components.push(TrailPlatformComponent {
+            id: "app-instance".to_owned(),
+            installed: false,
+            version: Some(version.to_owned()),
+            path: None,
+            distribution: Some(TrailComponentDistribution {
+                version: "1.2".to_owned(),
+                download_bytes: 10_000_000,
+                source: "https://example.com/package".to_owned(),
+                license_id: "terms".to_owned(),
+                managed: true,
+            }),
+        });
+        let lines = status_lines(snapshot(vec![ios])).await;
+        assert!(lines[1].starts_with(&format!("iOS app-instance  {expected} · managed by Trail · 1.2 (")), "{lines:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_engine_job_shows_on_its_own_line_and_leaves_the_platform_alone() {
+    for (phase, outcome, expected) in [
+        (TrailPlatformSetupPhase::Preparing, None, "Preparing…"),
+        (
+            TrailPlatformSetupPhase::Downloading,
+            Some(TrailPlatformSetupOutcome::Failed { class: TrailPlatformSetupFailureClass::Server }),
+            "The download server returned an error.",
+        ),
+    ] {
+        let mut ios = bare_entry(DevicePlatform::Ios, TrailPlatformSetupStatus::Ready, None);
+        ios.components.push(TrailPlatformComponent {
+            id: "app-instance".to_owned(),
+            installed: false,
+            version: None,
+            path: None,
+            distribution: None,
+        });
+        ios.job = Some(TrailPlatformSetupJob {
+            steps: vec![TrailPlatformSetupStepKind::Download],
+            outcome,
+            consecutive_failures: 2,
+            component: Some("app-instance".to_owned()),
+            ..job(phase)
+        });
+        assert_eq!(
+            status_lines(snapshot(vec![ios])).await,
+            [
+                "iOS     Ready.".to_owned(),
+                format!("iOS app-instance  not installed · {expected}"),
+                FREE_DISK.to_owned()
+            ]
+        );
+    }
+}
+
 /// iOS on Windows: an iPhone on a cable, whose pieces are Apple's service and driver.
 fn real_iphone(
     service: bool,
@@ -746,10 +807,28 @@ async fn ctrl_c_detaches_while_the_job_goes_on() {
 
 #[tokio::test]
 async fn a_snapshot_without_the_job_and_a_ready_platform_ends_the_follow_as_success() {
-    let backend = SetupBackend::observing(vec![wire("ready", None, None)]);
+    let mut backend = SetupBackend::observing(vec![wire("ready", None, None)]);
+    backend.snapshot = wire("ready", None, None).try_into().unwrap();
 
     assert_eq!(run(&backend, &["setup", "start", "ios", "--confirm"]).await, 0);
     assert_eq!(backend.harness.output(), "iOS is ready.\n");
+}
+
+#[tokio::test]
+async fn a_first_snapshot_from_before_the_job_does_not_end_the_follow() {
+    let mut before = wire_job("installing");
+    before["id"] = json!("an-earlier-job");
+    before["outcome"] = json!("succeeded");
+    let mut failed = wire_job("installing");
+    failed["outcome"] = json!("failed");
+    failed["failureClass"] = json!("network");
+    let mut backend = SetupBackend::observing(vec![running(Some(before)), running(Some(failed))]);
+    backend.snapshot = running(Some(wire_job("preparing"))).try_into().unwrap();
+
+    let (code, stages) = follow(&backend).await;
+
+    assert_eq!((code, stages.as_slice()), (1, ["Contacting Apple…".to_owned()].as_slice()));
+    assert_eq!(backend.harness.json()["error"]["message"], "The download stopped: the connection dropped.");
 }
 
 #[tokio::test]

@@ -147,6 +147,10 @@ impl PlatformSetupProvider for FakeProvider {
     }
 
     async fn detect(&self) -> PlatformSetupEntry {
+        if self.optional {
+            // Checking an installed package takes time: others run meanwhile.
+            tokio::task::yield_now().await;
+        }
         lock(&self.entry).clone()
     }
 
@@ -857,6 +861,62 @@ async fn a_model_the_planned_system_does_not_run_is_refused_with_the_ones_it_run
 }
 
 #[tokio::test]
+async fn a_ready_platform_does_not_hide_why_its_component_failed() {
+    let root = TempDir::new().unwrap();
+    let mut entry = PlatformSetupEntry::new(IOS, PlatformSetupStatus::NeedsAction);
+    entry.plan.push(step(Download));
+    let mut extra = FakeProvider::new(entry);
+    Arc::get_mut(&mut extra).unwrap().optional = true;
+    extra.set_script(Arc::new(|_, _, _| {
+        Box::pin(async { Err(TrailError::new(TrailErrorCode::CapabilityUnavailable, "No package.").into()) })
+    }));
+    let mut config = PlatformSetupServiceConfiguration::new(root.path());
+    config.providers = vec![FakeProvider::new(ready_entry()), extra];
+    let service = PlatformSetupService::new(config);
+    service.start(PlatformSetupStart { components: vec!["app-instance".into()], ..confirmed() }).await.unwrap();
+    wait_until!(job_of(&service).await.is_some_and(|job| job.outcome.is_some()));
+    let platform = service.detect().await.platforms.remove(0);
+    assert_eq!(platform.status, PlatformSetupStatus::Ready);
+    let job = platform.job.unwrap();
+    assert_eq!(job.component.as_deref(), Some("app-instance"));
+    assert!(matches!(job.outcome, Some(PlatformSetupOutcome::Failed { .. })));
+}
+
+#[tokio::test]
+async fn a_component_is_installed_by_the_time_its_job_ends() {
+    let root = TempDir::new().unwrap();
+    let component = |installed| trail_device::PlatformComponentFact {
+        id: "app-instance".into(),
+        installed,
+        version: None,
+        path: None,
+        distribution: None,
+    };
+    let mut entry = PlatformSetupEntry::new(IOS, PlatformSetupStatus::NeedsAction);
+    entry.components.push(component(false));
+    entry.plan.push(step(Download));
+    let mut extra = FakeProvider::new(entry);
+    Arc::get_mut(&mut extra).unwrap().optional = true;
+    let installing = Arc::downgrade(&extra);
+    extra.set_script(Arc::new(move |_, _, _| {
+        lock(&installing.upgrade().unwrap().entry).components = vec![component(true)];
+        Box::pin(async { Ok(()) })
+    }));
+    let mut config = PlatformSetupServiceConfiguration::new(root.path());
+    config.providers = vec![FakeProvider::new(ready_entry()), extra];
+    let service = PlatformSetupService::new(config);
+    let mut changes = service.changes();
+    service.start(PlatformSetupStart { components: vec!["app-instance".into()], ..confirmed() }).await.unwrap();
+    while changes.next().await.is_some() {
+        let platform = service.snapshot().await.platforms.remove(0);
+        if platform.job.is_some_and(|job| job.outcome.is_some()) {
+            assert!(platform.components[0].installed);
+            return;
+        }
+    }
+}
+
+#[tokio::test]
 async fn optional_setup_has_its_own_license_and_never_runs_the_device_plan() {
     let root = TempDir::new().unwrap();
     let main = FakeProvider::new(missing_entry(None, None));
@@ -893,7 +953,8 @@ async fn optional_setup_has_its_own_license_and_never_runs_the_device_plan() {
     let mut mixed = request.clone();
     mixed.components.push("platform-tools".into());
     assert_eq!(service.start(mixed).await.unwrap_err().code, TrailErrorCode::InvalidArgument);
-    assert_eq!(service.start(request).await.unwrap().steps, [Download]);
+    let job = service.start(request).await.unwrap();
+    assert_eq!((job.steps.as_slice(), job.component.as_deref()), ([Download].as_slice(), Some("app-instance")));
     wait_until!(job_of(&service).await.is_some_and(|job| job.outcome.is_some()));
     assert_eq!(extra.runs(), [Download]);
     assert!(main.runs().is_empty());

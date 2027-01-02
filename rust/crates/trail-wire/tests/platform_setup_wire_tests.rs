@@ -43,6 +43,7 @@ fn jobs() -> Vec<PlatformSetupJobState> {
         running.step_index = Some(1);
         running.resumable = true;
         running.bytes_resumed_from = Some(4_000);
+        running.component = Some("app-instance".to_owned());
         jobs.push(running);
     }
     let mut outcomes = vec![
@@ -198,6 +199,7 @@ fn every_reason_step_phase_outcome_and_block_reaches_the_wire_and_survives_json(
         assert_eq!(mapped["resumable"], job.resumable);
         assert_eq!(mapped.get("stepIndex").and_then(Value::as_i64), job.step_index);
         assert_eq!(mapped.get("bytesResumedFrom").and_then(Value::as_i64), job.bytes_resumed_from);
+        assert_eq!(mapped.get("component").and_then(Value::as_str), job.component.as_deref());
         let (outcome, class) = match job.outcome {
             None => (None, None),
             Some(PlatformSetupOutcome::Succeeded {}) => (Some("succeeded"), None),

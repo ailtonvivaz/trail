@@ -96,6 +96,7 @@ fn job_schema() -> Value {
             ("bytesPerSecond", schema::number_range(Some(0.0), None)),
             ("bytesResumedFrom", schema::integer_range(Some(0), None)),
             ("bytesTotal", schema::integer_range(Some(0), None)),
+            ("component", schema::string()),
             ("consecutiveFailures", schema::integer_range(Some(0), None)),
             ("id", schema::string()),
             (

@@ -247,6 +247,9 @@ pub struct PlatformSetupJobState {
     /// Bytes already on disk when the running download resumed; `None` when it started from zero.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes_resumed_from: Option<i64>,
+    /// The optional component this job installs or removes; `None` for the platform's own setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
 }
 
 impl PlatformSetupJobState {
@@ -274,6 +277,7 @@ impl PlatformSetupJobState {
             step_index: None,
             resumable: false,
             bytes_resumed_from: None,
+            component: None,
         }
     }
 }

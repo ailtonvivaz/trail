@@ -392,8 +392,8 @@ Protocol:
   `capability_unavailable` (`reason=insufficient_disk_space`, `needBytes`, `freeBytes`).
   Set `components: ["app-instance"]` to install only the optional engine. The component's
   `distribution` lists the supported version, download source and size, license id and whether
-  Trail manages the installation. Read the license with `getPlatformSetupLicense` before passing
-  its id in `acceptedLicenses`. An installed, managed engine can be removed locally with
+  Trail manages the installation. Setting up an outdated or damaged copy replaces it. Read the license with `getPlatformSetupLicense` before passing
+  its id in `acceptedLicenses`. A managed engine can be removed locally with
   `POST /v0/platform-setup-components/remove` (`removePlatformComponent`, `{platform, component, confirm: true}`).
   Its job has a `remove` step.
   `POST /v0/platform-setup-cancellations` (`cancelPlatformSetup`) cancels the job and

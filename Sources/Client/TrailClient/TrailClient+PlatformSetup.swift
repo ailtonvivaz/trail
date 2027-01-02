@@ -174,6 +174,8 @@ public struct TrailPlatformSetupJob: Codable, Hashable, Sendable {
     public var resumable: Bool
     /// Bytes already on disk when the running download resumed; nil when it started from zero.
     public var bytesResumedFrom: Int64?
+    /// The optional component this job installs or removes; nil for the platform's own setup.
+    public var component: String?
 
     public init(
         id: String,
@@ -189,8 +191,10 @@ public struct TrailPlatformSetupJob: Codable, Hashable, Sendable {
         updatedAt: Date,
         stepIndex: Int? = nil,
         resumable: Bool = false,
-        bytesResumedFrom: Int64? = nil
+        bytesResumedFrom: Int64? = nil,
+        component: String? = nil
     ) {
+        self.component = component
         self.stepIndex = stepIndex
         self.resumable = resumable
         self.bytesResumedFrom = bytesResumedFrom
@@ -616,7 +620,8 @@ enum PlatformSetupWireMapper {
             updatedAt: Date(timeIntervalSince1970: Double(source.updatedAtMilliseconds) / 1000),
             stepIndex: source.stepIndex,
             resumable: source.resumable ?? false,
-            bytesResumedFrom: source.bytesResumedFrom
+            bytesResumedFrom: source.bytesResumedFrom,
+            component: source.component
         )
     }
 

@@ -82,7 +82,9 @@ pub(crate) fn progress(job: &TrailPlatformSetupJob, entry: Option<&TrailPlatform
         return "Removing component…".to_owned();
     }
     match job.phase {
-        TrailPlatformSetupPhase::Preparing if job.platform == DevicePlatform::Android => "Preparing…".to_owned(),
+        TrailPlatformSetupPhase::Preparing if job.platform == DevicePlatform::Android || job.component.is_some() => {
+            "Preparing…".to_owned()
+        }
         TrailPlatformSetupPhase::Preparing => "Contacting Apple…".to_owned(),
         TrailPlatformSetupPhase::Downloading => {
             let Some(done) = job.bytes_done else { return "Downloading…".to_owned() };
@@ -141,6 +143,10 @@ fn failure_text(
     job: &TrailPlatformSetupJob,
     entry: Option<&TrailPlatformSetupEntry>,
 ) -> String {
+    if job.component.is_some() {
+        // Not a download of Apple's, and nothing Xcode can replace.
+        return failure_phrase(DevicePlatform::Android, failure).to_owned();
+    }
     let phrase = failure_phrase(job.platform, failure);
     if job.platform == DevicePlatform::Ios && job.consecutive_failures >= 2 && !entry.is_some_and(sets_up_a_real_iphone)
     {
@@ -149,9 +155,24 @@ fn failure_text(
     phrase.to_owned()
 }
 
+/// The job that sets up the platform itself; an optional component's job belongs to its own line.
+fn platform_job(entry: &TrailPlatformSetupEntry) -> Option<&TrailPlatformSetupJob> {
+    entry.job.as_ref().filter(|job| job.component.is_none())
+}
+
+/// What the component's job says: its progress, or why it did not end well. `None` leaves the facts to speak.
+fn component_job_text(entry: &TrailPlatformSetupEntry, component: &str) -> Option<String> {
+    let job = entry.job.as_ref().filter(|job| job.component.as_deref() == Some(component))?;
+    match job.outcome {
+        None => Some(progress(job, Some(entry))),
+        Some(TrailPlatformSetupOutcome::Failed { class }) => Some(failure_text(class, job, Some(entry))),
+        Some(_) => None,
+    }
+}
+
 /// The state of one platform as a single sentence (no platform name).
 pub(crate) fn state(entry: &TrailPlatformSetupEntry) -> String {
-    if let Some(job) = &entry.job {
+    if let Some(job) = platform_job(entry) {
         match job.outcome {
             None => return progress(job, Some(entry)),
             Some(TrailPlatformSetupOutcome::Failed { class }) => return failure_text(class, job, Some(entry)),
@@ -265,7 +286,7 @@ pub(crate) fn lines(snapshot: &TrailPlatformSetupSnapshot) -> Vec<String> {
         .iter()
         .map(|entry| {
             let mut line = format!("{:<8}{}", platform_name(entry.platform), state(entry));
-            if entry.job.is_none()
+            if platform_job(entry).is_none()
                 && let Some(size) = plan_size_text(&entry.plan)
             {
                 line.push_str(&format!(" ({size})"));
@@ -275,7 +296,7 @@ pub(crate) fn lines(snapshot: &TrailPlatformSetupSnapshot) -> Vec<String> {
         .collect();
     for entry in &snapshot.platforms {
         let pending = pending_licenses(entry);
-        if entry.job.is_none() && !pending.is_empty() {
+        if platform_job(entry).is_none() && !pending.is_empty() {
             lines.push(format!(
                 "{} licenses to accept: {} (read with `trail setup license {} <id>`)",
                 platform_name(entry.platform),
@@ -305,9 +326,19 @@ pub(crate) fn component_lines(entry: &TrailPlatformSetupEntry) -> Vec<String> {
                     [&component.version, &component.path].into_iter().filter_map(|fact| fact.as_deref()).collect();
                 if facts.is_empty() { "installed".to_owned() } else { facts.join(" · ") }
             } else {
-                "not installed".to_owned()
+                // A copy Trail cannot use: an older version, or this one with something missing.
+                match (&component.version, &component.distribution) {
+                    (Some(version), Some(package)) if *version == package.version => {
+                        format!("{version} is damaged, install it again")
+                    }
+                    (Some(version), Some(_)) => format!("{version} is out of date, install the new version"),
+                    _ => "not installed".to_owned(),
+                }
             };
             let mut line = format!("{label}  {installed}");
+            if let Some(job) = component_job_text(entry, &component.id) {
+                line.push_str(&format!(" · {job}"));
+            }
             if let Some(package) = &component.distribution {
                 if package.managed {
                     line.push_str(" · managed by Trail");
@@ -412,7 +443,16 @@ pub(crate) fn finished_ready(platform: DevicePlatform, entry: &TrailPlatformSetu
 
 /// The `trail observe platformSetup` / `trail setup watch` line.
 pub(crate) fn observe_line(snapshot: &TrailPlatformSetupSnapshot, prefix: &str) -> String {
-    let platforms: Vec<String> =
-        snapshot.platforms.iter().map(|entry| format!("{}={}", entry.platform.as_str(), state(entry))).collect();
+    let platforms: Vec<String> = snapshot
+        .platforms
+        .iter()
+        .flat_map(|entry| {
+            let platform = entry.platform.as_str();
+            let component = entry.job.as_ref().and_then(|job| job.component.as_deref());
+            let running =
+                component.and_then(|id| component_job_text(entry, id).map(|text| format!("{platform} {id}={text}")));
+            std::iter::once(format!("{platform}={}", state(entry))).chain(running)
+        })
+        .collect();
     format!("{prefix} {}; free={}", platforms.join("; "), bytes(snapshot.disk.free_bytes))
 }

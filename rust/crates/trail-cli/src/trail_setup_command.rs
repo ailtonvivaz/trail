@@ -351,16 +351,25 @@ enum SetupFollowResult {
 
 /// Reads the `platformSetup` observation until the job `job_id` ends, reporting each state as the
 /// text the progress line shows. The first snapshot arrives on subscribe, so a job that ended
-/// before the subscription still resolves.
+/// before the subscription still resolves. That snapshot can also be the one from before the job
+/// started: when the job is not in it, the daemon's current state decides.
 async fn follow_setup_job(
     job_id: &str,
     platform: DevicePlatform,
     mut stream: Events<TrailObserved<api::PlatformSetupResponse>>,
+    environment: &dyn CommandEnvironment,
 ) -> Operation<SetupFollowResult> {
     while let Some(observed) = stream.next().await {
         match observed? {
             TrailObserved::Value { value, .. } | TrailObserved::Event { value, .. } => {
-                let snapshot = TrailPlatformSetupSnapshot::try_from(value).map_err(Refusal::into_client)?;
+                let listed = |snapshot: &TrailPlatformSetupSnapshot| {
+                    let mut jobs = snapshot.platforms.iter().filter_map(|entry| entry.job.as_ref());
+                    jobs.any(|job| job.id == job_id)
+                };
+                let mut snapshot = TrailPlatformSetupSnapshot::try_from(value).map_err(Refusal::into_client)?;
+                if !listed(&snapshot) {
+                    snapshot = environment.platform_setup().await?;
+                }
                 let Some(entry) = snapshot.platforms.iter().find(|entry| entry.platform == platform) else {
                     return Ok(SetupFollowResult::Lost);
                 };
@@ -412,7 +421,7 @@ async fn follow_started_setup(
     let follow = async {
         tokio::select! {
             biased;
-            followed = follow_setup_job(&job.id, platform, stream) => followed,
+            followed = follow_setup_job(&job.id, platform, stream, environment) => followed,
             () = environment.wait_for_interrupt() => Ok(SetupFollowResult::Detached),
         }
     };

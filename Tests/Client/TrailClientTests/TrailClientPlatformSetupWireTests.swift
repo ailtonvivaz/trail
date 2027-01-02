@@ -24,7 +24,7 @@ struct TrailClientPlatformSetupWireTests {
         """
         if let outcome { job += ", \"outcome\": \"\(outcome)\"" }
         if let failureClass { job += ", \"failureClass\": \"\(failureClass)\"" }
-        if extras { job += ", \"stepIndex\": 1, \"resumable\": true, \"bytesResumedFrom\": 4" }
+        if extras { job += ", \"stepIndex\": 1, \"resumable\": true, \"bytesResumedFrom\": 4, \"component\": \"app-instance\"" }
         let licenses = extras
             ? ", \"licenses\": [{\"id\": \"android-sdk-license\", \"accepted\": false}]"
                 + ", \"components\": [{\"id\": \"platform-tools\", \"installed\": true, \"version\": \"37.0.1\","
@@ -157,6 +157,8 @@ struct TrailClientPlatformSetupWireTests {
         #expect(entry.job?.stepIndex == 1)
         #expect(entry.job?.resumable == true)
         #expect(entry.job?.bytesResumedFrom == 4)
+        #expect(entry.job?.component == "app-instance")
+        #expect(plain.job?.component == nil)
 
         let device = try Self.map(Self.document(blockKind: "device_in_use"))
         #expect(device.platforms.first?.plan.first?.blockedBy == .deviceInUse(deviceID: "emulator-5554"))

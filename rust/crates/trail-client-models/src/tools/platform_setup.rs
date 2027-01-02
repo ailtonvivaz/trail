@@ -187,6 +187,9 @@ pub struct TrailPlatformSetupJob {
     /// Bytes already on disk when the running download resumed; `None` when it started from zero.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes_resumed_from: Option<i64>,
+    /// The optional component this job installs or removes; `None` for the platform's own setup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
 }
 
 /// A device model a new device can be made from.
@@ -524,6 +527,7 @@ impl TryFrom<api::PlatformSetupJob> for TrailPlatformSetupJob {
             step_index: source.step_index,
             resumable: source.resumable.unwrap_or(false),
             bytes_resumed_from: source.bytes_resumed_from,
+            component: source.component,
         })
     }
 }

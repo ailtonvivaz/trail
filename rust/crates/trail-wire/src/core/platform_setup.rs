@@ -218,5 +218,6 @@ pub fn platform_setup_job(source: &PlatformSetupJobState) -> api::PlatformSetupJ
         step_index: source.step_index,
         resumable: Some(source.resumable),
         bytes_resumed_from: source.bytes_resumed_from,
+        component: source.component.clone(),
     }
 }

@@ -367,7 +367,12 @@ impl PlatformSetupService {
             now,
             now,
         );
-        job.consecutive_failures = state.jobs.get(&platform).map_or(0, |last| last.consecutive_failures);
+        job.component = provider.optional_component().map(str::to_owned);
+        job.consecutive_failures = state
+            .jobs
+            .get(&platform)
+            .filter(|last| last.component == job.component)
+            .map_or(0, |last| last.consecutive_failures);
         state.jobs.insert(platform, job.clone());
 
         let cancel = CancellationToken::new();
@@ -743,9 +748,15 @@ impl Inner {
         if outcome == (PlatformSetupOutcome::Cancelled {}) && reason == Some(CancelReason::User) {
             provider.discard_partial_work().await;
         }
+        // A component's job stays listed after it ends, next to the component: both say the same.
+        let detect_first = provider.optional_component().is_some();
+        let primary = self.providers.get(&platform).filter(|_| outcome != (PlatformSetupOutcome::Interrupted {}));
+        if let Some(primary) = primary.filter(|_| detect_first) {
+            let entry = self.detect_platform(primary.as_ref()).await;
+            apply_detection(&mut self.lock(), entry);
+        }
         self.finish(platform, &job_id, outcome);
-        if outcome != (PlatformSetupOutcome::Interrupted {}) {
-            let Some(primary) = self.providers.get(&platform) else { return };
+        if let Some(primary) = primary.filter(|_| !detect_first) {
             let entry = self.detect_platform(primary.as_ref()).await;
             let mut state = self.lock();
             apply_detection(&mut state, entry);
@@ -968,14 +979,15 @@ impl Inner {
     }
 }
 
-/// A finished job stays until the next start or until the platform is `ready`.
+/// A finished job stays until the next start or until the platform is `ready`. An optional component's
+/// job stays until the next start: the platform being ready says nothing about it.
 fn apply_detection(state: &mut State, entry: PlatformSetupEntry) {
     let platform = entry.platform;
     let ready = entry.status == PlatformSetupStatus::Ready;
     state.entries.insert(platform, entry);
     if ready
         && !state.live.contains_key(&platform)
-        && state.jobs.get(&platform).is_some_and(|job| job.outcome.is_some())
+        && state.jobs.get(&platform).is_some_and(|job| job.outcome.is_some() && job.component.is_none())
     {
         state.jobs.remove(&platform);
     }

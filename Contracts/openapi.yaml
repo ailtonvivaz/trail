@@ -5135,7 +5135,10 @@ components:
           minLength: 1
         installed: { type: boolean }
         version:
-          description: The version or revision found; absent when not installed or not readable.
+          description: >-
+            The version or revision found; absent when there is none or it is not readable. With `installed`
+            false it is a copy Trail cannot use: older than `distribution.version`, or that version damaged.
+            Setting up the component replaces it.
           type: string
         path:
           description: The executable or folder in use; absent when not installed.
@@ -5255,6 +5258,12 @@ components:
           type: integer
           format: int64
           minimum: 0
+        component:
+          description: >-
+            The optional component (`app-instance`) this job installs or removes; absent for the platform's own
+            setup, whose status it does not change.
+          type: string
+          minLength: 1
     PlatformSetupEntry:
       type: object
       additionalProperties: false
