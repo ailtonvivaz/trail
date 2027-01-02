@@ -22,7 +22,7 @@ struct Client {
     reads: Mutex<usize>,
     starts: Log<TrailPlatformSetupStart>,
     removals: Log<(DevicePlatform, String, bool)>,
-    cancels: Log<api::DevicePlatform>,
+    cancels: Log<(api::DevicePlatform, Option<String>)>,
 }
 
 fn job() -> Value {
@@ -110,8 +110,9 @@ impl TrailMcpClient for Client {
     async fn cancel_platform_setup(
         &self,
         platform: api::DevicePlatform,
+        component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
-        self.cancels.push(platform);
+        self.cancels.push((platform, component));
         Ok(Some(model(job())))
     }
 }
@@ -136,13 +137,14 @@ async fn session(client: &Arc<Client>) -> Session {
 #[tokio::test]
 async fn a_component_in_use_says_to_discard_its_app_instances() {
     let mut snapshot = snapshot(true, json!([]));
-    let job = &mut snapshot["platforms"][0]["job"];
+    let mut job = job();
     job["steps"] = json!(["remove"]);
     job["component"] = json!("app-instance");
     job["outcome"] = json!({ "failed": { "_0": "in_use" } });
+    snapshot["platforms"][0]["componentJobs"] = json!([job]);
     let client = client_with(snapshot);
     let result = session(&client).await.call(GET, json!({ "operation": "status" })).await;
-    assert_eq!(result.output()["platforms"][0]["job"]["outcome"]["failed"]["_0"], "in_use");
+    assert_eq!(result.output()["platforms"][0]["componentJobs"][0]["outcome"]["failed"]["_0"], "in_use");
     let text = result.text();
     assert!(text.contains("discard_instance"), "{text}");
 }
@@ -283,7 +285,9 @@ async fn cancel_needs_a_platform() {
     let client = client();
     let mut session = session(&client).await;
     session.call(CANCEL, json!({ "platform": "ios" })).await.output();
-    assert_eq!(client.cancels.entries(), [api::DevicePlatform::Ios]);
+    session.call(CANCEL, json!({ "platform": "ios", "component": "app-instance" })).await.output();
+    let ios = api::DevicePlatform::Ios;
+    assert_eq!(client.cancels.entries(), [(ios, None), (ios, Some("app-instance".to_owned()))]);
     session.call(CANCEL, json!({})).await.refusal();
 }
 

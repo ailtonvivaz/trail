@@ -53,6 +53,7 @@ fn entry(status: TrailPlatformSetupStatus, reason: Option<TrailPlatformSetupReas
         device: Some(device(false)),
         plan: Vec::new(),
         job: None,
+        component_jobs: Vec::new(),
         licenses: Vec::new(),
         catalog: None,
         components: Vec::new(),
@@ -132,7 +133,7 @@ struct SetupBackend {
     snapshot: TrailPlatformSetupSnapshot,
     starts: Mutex<Vec<String>>,
     removals: Mutex<Vec<(DevicePlatform, String, bool)>>,
-    cancels: Mutex<Vec<api::DevicePlatform>>,
+    cancels: Mutex<Vec<(api::DevicePlatform, Option<String>)>>,
     /// What the `platformSetup` topic yields.
     observed: Vec<api::PlatformSetupResponse>,
     /// Whether the topic stays open after its values, as a running job keeps it.
@@ -246,8 +247,9 @@ impl DaemonEnvironment for SetupBackend {
     async fn cancel_platform_setup(
         &self,
         platform: api::DevicePlatform,
+        component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
-        locked(&self.cancels).push(platform);
+        locked(&self.cancels).push((platform, component));
         Ok(Some(job(TrailPlatformSetupPhase::Cancelling)))
     }
 }
@@ -478,7 +480,7 @@ async fn an_engine_job_shows_on_its_own_line_and_leaves_the_platform_alone() {
             path: None,
             distribution: None,
         });
-        ios.job = Some(TrailPlatformSetupJob {
+        ios.component_jobs.push(TrailPlatformSetupJob {
             steps: vec![TrailPlatformSetupStepKind::Download],
             outcome,
             consecutive_failures: 2,
@@ -634,7 +636,7 @@ async fn app_instance_install_passes_only_the_named_component_and_its_license() 
 
 fn removal_events(job: Value) -> SetupBackend {
     let response = serde_json::from_value(json!({
-        "platforms": [{"platform":"android", "status":"needs_action", "plan":[], "job":job}],
+        "platforms": [{"platform":"android", "status":"needs_action", "plan":[], "componentJobs":[job]}],
         "disk": {"freeBytes": 120_000_000_000_i64, "volume":"Macintosh HD"},
         "metadata": {"protocolVersion": TrailProtocolVersion::CURRENT, "correlationId":"component-removal"}
     }))
@@ -688,8 +690,12 @@ async fn cancel_asks_the_daemon_to_cancel_the_platform() {
     let backend = SetupBackend::new(missing());
     assert_eq!(run(&backend, &["setup", "cancel", "ios"]).await, 0);
 
-    assert_eq!(*locked(&backend.cancels), [api::DevicePlatform::Ios]);
-    assert!(backend.harness.output().contains("Cancelling"));
+    assert!(backend.harness.output().contains("Cancelling the iOS setup."));
+    assert_eq!(run(&backend, &["setup", "cancel", "ios", "--component", "app-instance"]).await, 0);
+    assert!(backend.harness.output().contains("Cancelling the iOS app-instance setup."));
+
+    let ios = api::DevicePlatform::Ios;
+    assert_eq!(*locked(&backend.cancels), [(ios, None), (ios, Some("app-instance".to_owned()))]);
 }
 
 #[tokio::test]

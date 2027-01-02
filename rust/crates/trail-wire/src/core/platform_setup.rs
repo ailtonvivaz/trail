@@ -109,6 +109,8 @@ pub fn platform_setup_entry(source: &PlatformSetupEntry) -> api::PlatformSetupEn
         }),
         plan: source.plan.iter().map(platform_setup_step).collect(),
         job: source.job.as_ref().map(platform_setup_job),
+        component_jobs: (!source.component_jobs.is_empty())
+            .then(|| source.component_jobs.iter().map(platform_setup_job).collect()),
         licenses: Some(
             source
                 .licenses

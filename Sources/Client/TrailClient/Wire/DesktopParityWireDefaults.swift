@@ -179,7 +179,7 @@ extension TrailClientWire {
         id _: String
     ) async throws -> TrailPlatformSetupLicenseText { throw parityUnavailable() }
 
-    func cancelPlatformSetup(platform _: DevicePlatform) async throws -> TrailPlatformSetupJob? {
+    func cancelPlatformSetup(platform _: DevicePlatform, component _: String?) async throws -> TrailPlatformSetupJob? {
         throw parityUnavailable()
     }
 

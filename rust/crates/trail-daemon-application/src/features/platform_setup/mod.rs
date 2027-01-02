@@ -5,7 +5,9 @@ mod platform_setup_service;
 mod platform_setup_support;
 
 pub use platform_setup_job_store::PlatformSetupJobStore;
-pub use platform_setup_service::{PlatformSetupService, PlatformSetupServiceConfiguration, PlatformSetupStart};
+pub use platform_setup_service::{
+    PlatformSetupService, PlatformSetupServiceConfiguration, PlatformSetupStart, PlatformSetupTarget,
+};
 pub use platform_setup_support::{
     PlatformSetupClock, PlatformSetupDiskSpace, PlatformSetupNetworkMonitoring, PlatformSetupTimings,
     SystemPlatformSetupClock,

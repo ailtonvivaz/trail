@@ -29,20 +29,21 @@ struct InstanceEngineTests {
     }
 
     private static func entry(
-        _ components: [TrailPlatformComponent], job: TrailPlatformSetupJob? = nil
+        _ components: [TrailPlatformComponent], job: TrailPlatformSetupJob? = nil, engineJob: TrailPlatformSetupJob? = nil
     ) -> TrailPlatformSetupEntry {
         TrailPlatformSetupEntry(
-            platform: .android, status: .needsAction, reason: .toolsMissing, job: job, components: components
+            platform: .android, status: .needsAction, reason: .toolsMissing, job: job, components: components,
+            componentJobs: engineJob.map { [$0] } ?? []
         )
     }
 
     private static func state(_ fact: TrailPlatformComponent, _ job: TrailPlatformSetupJob? = nil) -> InstanceEngine.State? {
-        InstanceEngine(entry: entry([fact]), job: job)?.state
+        InstanceEngine(entry: entry([fact], engineJob: job))?.state
     }
 
     @Test("A copy is installed, missing, old, damaged or not offered; only one Trail installed can be removed")
     func restingStates() {
-        #expect(InstanceEngine(entry: Self.entry([]), job: nil) == nil)
+        #expect(InstanceEngine(entry: Self.entry([])) == nil)
         #expect(Self.state(Self.fact(offered: false)) == .unavailable)
         #expect(Self.state(Self.fact()) == .missing)
         #expect(Self.state(Self.fact(version: "1.0", managed: true)) == .outdated)
@@ -65,19 +66,23 @@ struct InstanceEngineTests {
 
     @Test("The release it comes from is the owner and project of the download")
     func repository() {
-        #expect(InstanceEngine(entry: Self.entry([Self.fact()]), job: nil)?.repository == "example/engine")
+        #expect(InstanceEngine(entry: Self.entry([Self.fact()]))?.repository == "example/engine")
     }
 
     @Test("An engine's job is not the emulator's: its row keeps offering the setup, and Continue is available")
     func engineJobLeavesThePlatform() {
         let controller = PlatformSetupController()
         let disk = TrailPlatformSetupDisk(freeBytes: 1, volume: "/")
-        controller.apply(.init(platforms: [Self.entry([Self.fact()], job: Self.job())], disk: disk))
-        #expect(controller.entry(for: .android)?.job == nil)
+        controller.apply(.init(platforms: [Self.entry([Self.fact()], engineJob: Self.job())], disk: disk))
         #expect(controller.liveJobPlatforms.isEmpty)
         #expect(controller.engine(for: .android)?.state == .installing)
         #expect(!OnboardingPresentation.hasStarted(snapshot: controller.snapshot))
         #expect(OnboardingPresentation.hasStarted(snapshot: controller.snapshot, engineStarted: controller.hasStartedEngine))
+
+        let both = Self.entry([Self.fact()], job: Self.job(component: nil), engineJob: Self.job())
+        controller.apply(.init(platforms: [both], disk: disk))
+        #expect(controller.liveJobPlatforms == [.android])
+        #expect(controller.engine(for: .android)?.state == .installing)
 
         controller.apply(.init(platforms: [Self.entry([Self.fact()], job: Self.job(component: nil))], disk: disk))
         #expect(controller.liveJobPlatforms == [.android])
@@ -94,12 +99,12 @@ struct InstanceEngineTests {
         let disk = TrailPlatformSetupDisk(freeBytes: 1, volume: "/")
         let installed = Self.fact(installed: true, version: "2.0", managed: true)
         let failed = TrailPlatformSetupSnapshot(
-            platforms: [Self.entry([installed], job: Self.job([.remove], outcome: .failed(failure)))], disk: disk
+            platforms: [Self.entry([installed], engineJob: Self.job([.remove], outcome: .failed(failure)))], disk: disk
         )
         // One found at launch is old news.
         controller.apply(failed)
         #expect(controller.engineNotices.isEmpty)
-        controller.apply(.init(platforms: [Self.entry([installed], job: Self.job([.remove]))], disk: disk))
+        controller.apply(.init(platforms: [Self.entry([installed], engineJob: Self.job([.remove]))], disk: disk))
         controller.apply(failed)
         #expect(controller.engineNotices[.android]?.key == notice.key)
     }
@@ -107,10 +112,10 @@ struct InstanceEngineTests {
     @Test("With only an engine the last page shows its platform: preparing while it downloads, then ready")
     func doneCard() {
         func cards(_ fact: TrailPlatformComponent, _ job: TrailPlatformSetupJob?) -> [OnboardingPresentation.DoneCard] {
-            let entry = Self.entry([fact])
+            let entry = Self.entry([fact], engineJob: job)
             return OnboardingPresentation.doneCards(
                 snapshot: .init(platforms: [entry], disk: .init(freeBytes: 1, volume: "/")),
-                engine: { $0 == .android ? InstanceEngine(entry: entry, job: job) : nil },
+                engine: { $0 == .android ? InstanceEngine(entry: entry) : nil },
                 phone: OnboardingDoneCardsTests.noPhone, devices: [], agents: []
             )
         }

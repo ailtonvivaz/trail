@@ -45,8 +45,9 @@ impl TrailClient {
     pub async fn cancel_platform_setup(
         &self,
         platform: api::DevicePlatform,
+        component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
-        let answer = send!(self, cancel_platform_setup, api::PlatformSetupCancelRequest { platform });
+        let answer = send!(self, cancel_platform_setup, api::PlatformSetupCancelRequest { platform, component });
         answer.job.map(TrailPlatformSetupJob::try_from).transpose().map_err(Refusal::into_client)
     }
 

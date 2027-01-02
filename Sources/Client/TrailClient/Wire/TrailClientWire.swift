@@ -308,7 +308,7 @@ protocol TrailClientWire: TrailClientCoreWire {
         confirm: Bool
     ) async throws -> TrailPlatformSetupJob
     func platformSetupLicense(platform: DevicePlatform, id: String) async throws -> TrailPlatformSetupLicenseText
-    func cancelPlatformSetup(platform: DevicePlatform) async throws -> TrailPlatformSetupJob?
+    func cancelPlatformSetup(platform: DevicePlatform, component: String?) async throws -> TrailPlatformSetupJob?
     func detectPlatformSetup() async throws -> TrailPlatformSetupSnapshot
 
     func toolsets() async throws -> TrailToolsetSettings

@@ -158,14 +158,9 @@ fn failure_text(
     phrase.to_owned()
 }
 
-/// The job that sets up the platform itself; an optional component's job belongs to its own line.
-fn platform_job(entry: &TrailPlatformSetupEntry) -> Option<&TrailPlatformSetupJob> {
-    entry.job.as_ref().filter(|job| job.component.is_none())
-}
-
 /// What the component's job says: its progress, or why it did not end well. `None` leaves the facts to speak.
 fn component_job_text(entry: &TrailPlatformSetupEntry, component: &str) -> Option<String> {
-    let job = entry.job.as_ref().filter(|job| job.component.as_deref() == Some(component))?;
+    let job = entry.component_jobs.iter().find(|job| job.component.as_deref() == Some(component))?;
     match job.outcome {
         None => Some(progress(job, Some(entry))),
         Some(TrailPlatformSetupOutcome::Failed { class }) => Some(failure_text(class, job, Some(entry))),
@@ -175,7 +170,7 @@ fn component_job_text(entry: &TrailPlatformSetupEntry, component: &str) -> Optio
 
 /// The state of one platform as a single sentence (no platform name).
 pub(crate) fn state(entry: &TrailPlatformSetupEntry) -> String {
-    if let Some(job) = platform_job(entry) {
+    if let Some(job) = &entry.job {
         match job.outcome {
             None => return progress(job, Some(entry)),
             Some(TrailPlatformSetupOutcome::Failed { class }) => return failure_text(class, job, Some(entry)),
@@ -289,7 +284,7 @@ pub(crate) fn lines(snapshot: &TrailPlatformSetupSnapshot) -> Vec<String> {
         .iter()
         .map(|entry| {
             let mut line = format!("{:<8}{}", platform_name(entry.platform), state(entry));
-            if platform_job(entry).is_none()
+            if entry.job.is_none()
                 && let Some(size) = plan_size_text(&entry.plan)
             {
                 line.push_str(&format!(" ({size})"));
@@ -299,7 +294,7 @@ pub(crate) fn lines(snapshot: &TrailPlatformSetupSnapshot) -> Vec<String> {
         .collect();
     for entry in &snapshot.platforms {
         let pending = pending_licenses(entry);
-        if platform_job(entry).is_none() && !pending.is_empty() {
+        if entry.job.is_none() && !pending.is_empty() {
             lines.push(format!(
                 "{} licenses to accept: {} (read with `trail setup license {} <id>`)",
                 platform_name(entry.platform),
@@ -451,9 +446,9 @@ pub(crate) fn observe_line(snapshot: &TrailPlatformSetupSnapshot, prefix: &str) 
         .iter()
         .flat_map(|entry| {
             let platform = entry.platform.as_str();
-            let component = entry.job.as_ref().and_then(|job| job.component.as_deref());
+            let ids = entry.component_jobs.iter().filter_map(|job| job.component.as_deref());
             let running =
-                component.and_then(|id| component_job_text(entry, id).map(|text| format!("{platform} {id}={text}")));
+                ids.filter_map(move |id| component_job_text(entry, id).map(|text| format!("{platform} {id}={text}")));
             std::iter::once(format!("{platform}={}", state(entry))).chain(running)
         })
         .collect();

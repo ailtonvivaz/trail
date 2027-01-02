@@ -1111,11 +1111,11 @@ extension OpenAPIWireClient {
         }
     }
 
-    func cancelPlatformSetup(platform: DevicePlatform) async throws -> TrailPlatformSetupJob? {
+    func cancelPlatformSetup(platform: DevicePlatform, component: String?) async throws -> TrailPlatformSetupJob? {
         do {
             switch try await api.cancelPlatformSetup(
                 headers: .init(xTrailProtocolVersion: requestedProtocol.description),
-                body: .json(.init(platform: PlatformSetupWireMapper.wirePlatform(platform)))
+                body: .json(.init(platform: PlatformSetupWireMapper.wirePlatform(platform), component: component))
             ) {
             case let .ok(value):
                 _ = try validateProtocolHeader(value.headers.xTrailProtocolVersion)

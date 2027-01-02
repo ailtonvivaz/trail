@@ -75,6 +75,7 @@ impl SetupDetectCommand {
 arguments! {
     pub struct SetupCancelCommand {
         platform: SetupPlatformArgument = Arg::argument().help(help::IOS_ANDROID),
+        component: Option<String> = Arg::option().help("Cancel this optional component's job instead (`app-instance`)."),
         json: bool = Arg::flag().help(help::JSON),
     }
 }
@@ -219,9 +220,23 @@ impl TrailRun for SetupDetectCommand {
     }
 }
 
+/// `iOS`, or `iOS app-instance` for the job of a component.
+fn target_name(platform: DevicePlatform, component: Option<&str>) -> String {
+    let name = trail_setup_formatting::platform_name(platform);
+    component.map_or_else(|| name.to_owned(), |id| format!("{name} {id}"))
+}
+
+/// What stops this job: a component's has to be named.
+fn cancel_command(job: &TrailPlatformSetupJob, platform: DevicePlatform) -> String {
+    let component = job.component.as_deref().map(|id| format!(" --component {id}")).unwrap_or_default();
+    format!("trail setup cancel {}{component}", platform.as_str())
+}
+
 #[derive(Serialize)]
 struct SetupCancelResult<'a> {
     platform: DevicePlatform,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    component: Option<&'a str>,
     /// The job after the cancel was asked; absent when none ran.
     #[serde(skip_serializing_if = "Option::is_none")]
     job: Option<&'a TrailPlatformSetupJob>,
@@ -234,14 +249,15 @@ impl TrailRun for SetupCancelCommand {
         let output = TrailCommandOutput::new(environment);
         let outcome: Operation = async {
             let platform = self.platform.platform();
-            let job = environment.cancel_platform_setup(self.platform.wire()).await?;
-            let name = trail_setup_formatting::platform_name(platform);
+            let job = environment.cancel_platform_setup(self.platform.wire(), self.component.clone()).await?;
+            let component = self.component.as_deref();
+            let name = target_name(platform, component);
             let human = if job.is_none() {
                 format!("No {name} setup was running.")
             } else {
                 format!("Cancelling the {name} setup.")
             };
-            output.success(COMMAND, &SetupCancelResult { platform, job: job.as_ref() }, self.json, &human)
+            output.success(COMMAND, &SetupCancelResult { platform, component, job: job.as_ref() }, self.json, &human)
         }
         .await;
         output.finish(COMMAND, self.json, outcome)
@@ -362,10 +378,11 @@ async fn follow_setup_job(
     while let Some(observed) = stream.next().await {
         match observed? {
             TrailObserved::Value { value, .. } | TrailObserved::Event { value, .. } => {
-                let listed = |snapshot: &TrailPlatformSetupSnapshot| {
-                    let mut jobs = snapshot.platforms.iter().filter_map(|entry| entry.job.as_ref());
-                    jobs.any(|job| job.id == job_id)
+                let job_in = |entry: &TrailPlatformSetupEntry| {
+                    entry.job.iter().chain(&entry.component_jobs).find(|job| job.id == job_id).cloned()
                 };
+                let listed =
+                    |snapshot: &TrailPlatformSetupSnapshot| snapshot.platforms.iter().any(|e| job_in(e).is_some());
                 let mut snapshot = TrailPlatformSetupSnapshot::try_from(value).map_err(Refusal::into_client)?;
                 if !listed(&snapshot) {
                     snapshot = environment.platform_setup().await?;
@@ -373,7 +390,7 @@ async fn follow_setup_job(
                 let Some(entry) = snapshot.platforms.iter().find(|entry| entry.platform == platform) else {
                     return Ok(SetupFollowResult::Lost);
                 };
-                let Some(job) = entry.job.as_ref().filter(|job| job.id == job_id) else {
+                let Some(job) = job_in(entry) else {
                     // The daemon clears a finished job once detection reads the platform ready.
                     let ready = entry.job.is_none() && entry.status == TrailPlatformSetupStatus::Ready;
                     return Ok(if ready {
@@ -383,9 +400,9 @@ async fn follow_setup_job(
                     });
                 };
                 if job.outcome.is_some() {
-                    return Ok(SetupFollowResult::Finished(Box::new((job.clone(), entry.clone()))));
+                    return Ok(SetupFollowResult::Finished(Box::new((job, entry.clone()))));
                 }
-                TrailProgress::note(&trail_setup_formatting::progress(job, Some(entry))).await;
+                TrailProgress::note(&trail_setup_formatting::progress(&job, Some(entry))).await;
             }
             TrailObserved::Stale(_) => TrailProgress::note("Reconnecting\u{2026}").await,
             TrailObserved::Current | TrailObserved::Dropped { .. } | TrailObserved::Resynchronized => {}
@@ -414,7 +431,7 @@ async fn follow_started_setup(
     };
     if !json {
         let action = if removing { "Removing" } else { "Setting up" };
-        let target = component.map_or_else(|| name.to_owned(), |id| format!("{name} {id}"));
+        let target = target_name(platform, component);
         environment.write_standard_error(&format!("{action} {target} (job {}). Ctrl-C leaves it running.\n", job.id));
     }
     let stream = environment.observe().platform_setup();
@@ -438,8 +455,8 @@ async fn follow_started_setup(
         SetupFollowResult::Detached => (
             job,
             format!(
-                "Stopped watching. The {name} setup keeps running in the daemon; follow it with `trail setup watch`, stop it with `trail setup cancel {}`.",
-                platform.as_str()
+                "Stopped watching. The {name} setup keeps running in the daemon; follow it with `trail setup watch`, stop it with `{}`.",
+                cancel_command(job, platform)
             ),
         ),
         SetupFollowResult::ClearedReady(entry) => {
@@ -516,9 +533,9 @@ impl TrailRun for SetupStartCommand {
             };
             if self.detach {
                 let human = format!(
-                    "Started the {name} setup (job {}). It keeps running in the daemon; follow it with `trail setup watch`, stop it with `trail setup cancel {}`.",
+                    "Started the {name} setup (job {}). It keeps running in the daemon; follow it with `trail setup watch`, stop it with `{}`.",
                     job.id,
-                    platform.as_str()
+                    cancel_command(&job, platform)
                 );
                 let payload = SetupStartResult { platform, started: true, job: Some(&job) };
                 return output.success(COMMAND, &payload, self.json, &human);

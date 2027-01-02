@@ -4165,6 +4165,7 @@ paths:
       description: >-
         Starts the platform's setup plan as a job the daemon owns (it survives this request, closing
         the Desktop and ⌘Q) and answers the job; a second start while a job runs answers that same job.
+        An optional component (`app-instance`) has a job of its own, beside the platform's.
         Without `confirm: true` nothing runs and it fails `confirmation_required` with the plan in the
         details (`steps`, `downloadBytes`, `peakDiskBytes`). A plan the Mac cannot run fails
         `capability_unavailable` with `reason` (`insufficient_disk_space` carries `needBytes` and
@@ -4222,8 +4223,8 @@ paths:
     post:
       operationId: cancelPlatformSetup
       description: >-
-        Cancels the platform's running setup job and answers once it ended (`cancelled`, unless it
-        failed first). `job` is absent when no job was running.
+        Cancels the platform's running setup job, or the one of the optional `component`, and answers
+        once it ended (`cancelled`, unless it failed first). `job` is absent when no job was running.
       parameters:
         - $ref: "#/components/parameters/ProtocolVersionHeader"
       requestBody:
@@ -5293,6 +5294,13 @@ components:
         job:
           description: The running job, or the last finished one until the next start or until detection says ready.
           $ref: "#/components/schemas/PlatformSetupJob"
+        componentJobs:
+          description: >-
+            The running or last finished job of each optional component (`app-instance`), which names it in
+            `component`. It runs beside the platform's `job` and stays until the next start. Absent when none.
+          type: array
+          items:
+            $ref: "#/components/schemas/PlatformSetupJob"
         licenses:
           description: Licenses the plan needs accepted; absent or empty when none.
           type: array
@@ -5458,6 +5466,10 @@ components:
       properties:
         platform:
           $ref: "#/components/schemas/DevicePlatform"
+        component:
+          description: The optional component whose job to cancel (`app-instance`); absent for the platform's own job.
+          type: string
+          minLength: 1
     PlatformSetupCancelResponse:
       type: object
       additionalProperties: false

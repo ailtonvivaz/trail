@@ -27,8 +27,9 @@ struct InstanceEngine: Equatable {
     let distribution: TrailComponentDistribution?
 
     /// Nil when this Mac cannot run the platform's engine at all.
-    init?(entry: TrailPlatformSetupEntry?, job: TrailPlatformSetupJob?) {
+    init?(entry: TrailPlatformSetupEntry?) {
         guard let entry, let fact = entry.components.first(where: { $0.id == Self.component }) else { return nil }
+        let job = Self.job(of: entry)
         platform = entry.platform
         distribution = fact.distribution
         let isOld = fact.version != nil && fact.version != fact.distribution?.version
@@ -51,6 +52,11 @@ struct InstanceEngine: Equatable {
         } else {
             state = isOld ? .outdated : .damaged
         }
+    }
+
+    /// The last job that installed or removed the engine. It runs beside the platform's own.
+    static func job(of entry: TrailPlatformSetupEntry) -> TrailPlatformSetupJob? {
+        entry.componentJobs.first { $0.component == component }
     }
 
     /// The product's name, never translated.

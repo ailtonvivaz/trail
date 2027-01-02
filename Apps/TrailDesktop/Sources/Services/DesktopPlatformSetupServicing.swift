@@ -19,7 +19,8 @@ protocol DesktopPlatformSetupServicing: Sendable {
         name: String,
         acceptedLicenses: [String]
     ) async throws
-    func cancelPlatformSetup(platform: DevicePlatform) async throws
+    /// Cancels the platform's own job, or the one of an optional component.
+    func cancelPlatformSetup(platform: DevicePlatform, component: String?) async throws
     /// Removes an optional component Trail installed (the confirmation is the consent).
     func removePlatformComponent(platform: DevicePlatform, component: String) async throws
     /// Detects every platform again now; the answer arrives on the topic.
@@ -63,8 +64,8 @@ extension TrailDesktopService: DesktopPlatformSetupServicing {
         )
     }
 
-    func cancelPlatformSetup(platform: DevicePlatform) async throws {
-        try await client.cancelPlatformSetup(platform: platform)
+    func cancelPlatformSetup(platform: DevicePlatform, component: String?) async throws {
+        try await client.cancelPlatformSetup(platform: platform, component: component)
     }
 
     func removePlatformComponent(platform: DevicePlatform, component: String) async throws {

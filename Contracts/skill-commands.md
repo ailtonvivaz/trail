@@ -184,7 +184,7 @@ MCP lists the toolsets that are on in this session. Check `list_toolsets` and tu
 - `set_quit_settings` (changes) → `trail quit-settings`
 - `get_platform_setup` (read) → `trail setup status|catalog|license <platform> <id>|detect`
 - `start_platform_setup` (changes) → `trail setup start <platform> --confirm [--accept-license <id>…] [--component platform-tools|app-instance]`
-- `cancel_platform_setup` (changes) → `trail setup cancel <platform>`
+- `cancel_platform_setup` (changes) → `trail setup cancel <platform> [--component <id>]`
 - `remove_platform_component` (changes) → `trail setup remove <platform> --component app-instance --confirm`
 - `get_simulator_services` (read) → `trail simulator`
 - `set_simulator_services` (changes) → `trail simulator`

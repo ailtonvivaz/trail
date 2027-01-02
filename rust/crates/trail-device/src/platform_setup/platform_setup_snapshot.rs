@@ -348,6 +348,9 @@ pub struct PlatformSetupEntry {
     pub plan: Vec<PlatformSetupStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<PlatformSetupJobState>,
+    /// The last job of each optional component, which runs beside the platform's own.
+    #[serde(rename = "componentJobs", default, skip_serializing_if = "Vec::is_empty")]
+    pub component_jobs: Vec<PlatformSetupJobState>,
     /// Licenses the plan needs accepted; empty when none (iOS on a Mac).
     pub licenses: Vec<PlatformSetupLicense>,
     /// The models and systems a new device can be made from; `None` while the toolchain is missing.
@@ -368,6 +371,7 @@ impl PlatformSetupEntry {
             device: None,
             plan: Vec::new(),
             job: None,
+            component_jobs: Vec::new(),
             licenses: Vec::new(),
             catalog: None,
             components: Vec::new(),

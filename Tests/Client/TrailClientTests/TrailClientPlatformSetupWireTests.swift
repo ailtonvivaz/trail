@@ -70,10 +70,10 @@ struct TrailClientPlatformSetupWireTests {
                 "downloadBytes": 5000000000, "managed": true
               }
             }],
-            "job": {
-              "id": "job-2", "platform": "android", "steps": ["remove"], "phase": "preparing",
+            "componentJobs": [{
+              "id": "job-2", "platform": "android", "steps": ["remove"], "phase": "preparing", "component": "app-instance",
               "consecutiveFailures": 0, "startedAtMilliseconds": 1800000000250, "updatedAtMilliseconds": 1800000000250
-            }
+            }]
           }],
           "disk": {"freeBytes": 9, "volume": "/"},
           "metadata": {"protocolVersion": {"major": 0, "minor": 9}, "correlationId": "c"}
@@ -89,7 +89,9 @@ struct TrailClientPlatformSetupWireTests {
                 )
             ),
         ])
-        #expect(entry.job?.steps == [.remove])
+        #expect(entry.job == nil)
+        #expect(entry.componentJobs.map(\.steps) == [[.remove]])
+        #expect(entry.componentJobs.map(\.component) == ["app-instance"])
     }
 
     @Test("A running job and its plan map to the public model")

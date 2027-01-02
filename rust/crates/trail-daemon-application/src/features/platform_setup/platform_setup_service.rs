@@ -4,11 +4,13 @@
 //! - Providers (one per platform) detect and run steps; nothing here knows what a platform is.
 //! - A job belongs to the daemon, not to the caller: it survives the request that started it and
 //!   ends only by finishing, failing, a cancel, or [`PlatformSetupService::cancel_all_for_shutdown`].
+//! - The platform's own setup and each optional component have a job of their own: one runs, fails or
+//!   is cancelled without touching the other.
 //! - One watchdog serves every platform (stall, network, timeouts); `bytesPerSecond` appears only
 //!   after a steady window.
 //! - A terminal outcome stays in the snapshot until the next `start` or until detection says
-//!   `ready`. The last job of each platform is persisted; one found running after a restart
-//!   becomes `interrupted`.
+//!   `ready`. The last job of each platform and component is persisted; one found running after a
+//!   restart becomes `interrupted`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -58,6 +60,32 @@ impl PlatformSetupServiceConfiguration {
             timings: PlatformSetupTimings::default(),
             make_id: Arc::new(|| uuid::Uuid::new_v4().to_string()),
         }
+    }
+}
+
+/// What one job sets up: the platform itself, or one optional component of it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PlatformSetupTarget {
+    pub platform: DevicePlatform,
+    pub component: Option<String>,
+}
+
+impl From<DevicePlatform> for PlatformSetupTarget {
+    fn from(platform: DevicePlatform) -> Self {
+        Self { platform, component: None }
+    }
+}
+
+impl PlatformSetupTarget {
+    fn of(job: &PlatformSetupJobState) -> Self {
+        Self { platform: job.platform, component: job.component.clone() }
+    }
+}
+
+impl std::fmt::Display for PlatformSetupTarget {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.platform.as_str())?;
+        self.component.as_ref().map_or(Ok(()), |component| write!(formatter, " {component}"))
     }
 }
 
@@ -138,8 +166,8 @@ struct State {
     loaded: bool,
     shutting_down: bool,
     entries: HashMap<DevicePlatform, PlatformSetupEntry>,
-    jobs: HashMap<DevicePlatform, PlatformSetupJobState>,
-    live: HashMap<DevicePlatform, Live>,
+    jobs: HashMap<PlatformSetupTarget, PlatformSetupJobState>,
+    live: HashMap<PlatformSetupTarget, Live>,
     network_down: bool,
     last_notify_at: Option<OffsetDateTime>,
     trailing_notify_scheduled: bool,
@@ -259,7 +287,8 @@ impl PlatformSetupService {
         }
     }
 
-    /// Starts the platform's plan, or answers the job already running (idempotent).
+    /// Starts the platform's plan, or answers the job already running (idempotent). An optional
+    /// component runs beside the platform's own job.
     ///
     /// Refuses, running nothing, when the plan is blocked (`capability_unavailable`, detail
     /// `reason`), the disk is short (`capability_unavailable`, detail `reason` =
@@ -310,7 +339,8 @@ impl PlatformSetupService {
         }
         let provider = optional.cloned().unwrap_or(provider);
         validate_components(&start, provider.as_ref())?;
-        if let Some(job) = join(&self.inner.lock(), &requested, platform)? {
+        let target = PlatformSetupTarget { platform, component: provider.optional_component().map(str::to_owned) };
+        if let Some(job) = join(&self.inner.lock(), &requested, &target)? {
             return Ok(job);
         }
 
@@ -327,7 +357,7 @@ impl PlatformSetupService {
                 apply_detection(&mut state, entry.clone());
             }
             // Another start may have won while detection ran.
-            if let Some(job) = join(&state, &requested, platform)? {
+            if let Some(job) = join(&state, &requested, &target)? {
                 return Ok(job);
             }
         }
@@ -355,7 +385,7 @@ impl PlatformSetupService {
 
         let mut state = self.inner.lock();
         refuse_shutting_down(&state)?;
-        if let Some(job) = join(&state, &requested, platform)? {
+        if let Some(job) = join(&state, &requested, &target)? {
             return Ok(job);
         }
         let now = self.inner.clock.now();
@@ -367,13 +397,9 @@ impl PlatformSetupService {
             now,
             now,
         );
-        job.component = provider.optional_component().map(str::to_owned);
-        job.consecutive_failures = state
-            .jobs
-            .get(&platform)
-            .filter(|last| last.component == job.component)
-            .map_or(0, |last| last.consecutive_failures);
-        state.jobs.insert(platform, job.clone());
+        job.component.clone_from(&target.component);
+        job.consecutive_failures = state.jobs.get(&target).map_or(0, |last| last.consecutive_failures);
+        state.jobs.insert(target.clone(), job.clone());
 
         let cancel = CancellationToken::new();
         let (done_sender, done) = watch::channel(false);
@@ -381,7 +407,7 @@ impl PlatformSetupService {
             Arc::downgrade(&self.inner),
             self.inner.clock.clone(),
             self.inner.timings.watchdog_tick,
-            platform,
+            target.clone(),
             job.id.clone(),
         ))];
         if let Some(network) = &self.inner.network {
@@ -394,7 +420,7 @@ impl PlatformSetupService {
             }));
         }
         state.live.insert(
-            platform,
+            target.clone(),
             Live {
                 job_id: job.id.clone(),
                 request: requested,
@@ -419,7 +445,7 @@ impl PlatformSetupService {
         // The job belongs to the daemon: it runs on its own task, ended by its own token.
         let (inner, job_id) = (self.inner.clone(), job.id.clone());
         drop(tokio::spawn(async move {
-            inner.execute(platform, job_id, provider, steps, input, cancel).await;
+            inner.execute(target, job_id, provider, steps, input, cancel).await;
             done_sender.send_replace(true);
         }));
         Ok(job)
@@ -494,21 +520,23 @@ impl PlatformSetupService {
         provider.license_text(id).await
     }
 
-    /// Cancels the live job and answers once it ended (`cancelled`, unless it failed first).
-    /// `None` when no job runs.
-    pub async fn cancel(&self, platform: DevicePlatform) -> Option<PlatformSetupJobState> {
-        let done = self.inner.request_cancel(&mut self.inner.lock(), platform, CancelReason::User)?;
+    /// Cancels the target's live job and answers once it ended (`cancelled`, unless it failed
+    /// first). `None` when it has no running job.
+    pub async fn cancel(&self, target: impl Into<PlatformSetupTarget>) -> Option<PlatformSetupJobState> {
+        let target = target.into();
+        let done = self.inner.request_cancel(&mut self.inner.lock(), &target, CancelReason::User)?;
         ended(done).await;
-        self.inner.lock().jobs.get(&platform).cloned()
+        self.inner.lock().jobs.get(&target).cloned()
     }
 
-    /// Waits for the platform's live job, if any, and answers its state.
-    pub async fn wait(&self, platform: DevicePlatform) -> Option<PlatformSetupJobState> {
-        let done = self.inner.lock().live.get(&platform).map(|live| live.done.clone());
+    /// Waits for the target's live job, if any, and answers its state.
+    pub async fn wait(&self, target: impl Into<PlatformSetupTarget>) -> Option<PlatformSetupJobState> {
+        let target = target.into();
+        let done = self.inner.lock().live.get(&target).map(|live| live.done.clone());
         if let Some(done) = done {
             ended(done).await;
         }
-        self.inner.lock().jobs.get(&platform).cloned()
+        self.inner.lock().jobs.get(&target).cloned()
     }
 
     /// Quit Trail Completely: cancels every live job and records `interrupted`.
@@ -517,10 +545,10 @@ impl PlatformSetupService {
             let mut state = self.inner.lock();
             self.inner.ensure_loaded(&mut state);
             state.shutting_down = true;
-            let platforms: Vec<DevicePlatform> = state.live.keys().copied().collect();
-            platforms
-                .into_iter()
-                .filter_map(|platform| self.inner.request_cancel(&mut state, platform, CancelReason::Shutdown))
+            let targets: Vec<PlatformSetupTarget> = state.live.keys().cloned().collect();
+            targets
+                .iter()
+                .filter_map(|target| self.inner.request_cancel(&mut state, target, CancelReason::Shutdown))
                 .collect()
         };
         for done in jobs {
@@ -532,8 +560,8 @@ impl PlatformSetupService {
 
     /// One look at a downloading job against the clock and the network. The watchdog calls it
     /// every tick; tests call it after moving their clock.
-    pub fn evaluate_watchdog(&self, platform: DevicePlatform) {
-        self.inner.evaluate_watchdog(platform);
+    pub fn evaluate_watchdog(&self, target: impl Into<PlatformSetupTarget>) {
+        self.inner.evaluate_watchdog(&target.into());
     }
 
     /// The network monitor's answer, applied to every live job at once.
@@ -591,16 +619,16 @@ async fn watchdog_loop(
     inner: Weak<Inner>,
     clock: Arc<dyn PlatformSetupClock>,
     tick: f64,
-    platform: DevicePlatform,
+    target: PlatformSetupTarget,
     job_id: String,
 ) {
     loop {
         clock.sleep(tick).await;
         let Some(inner) = inner.upgrade() else { return };
-        if inner.lock().live.get(&platform).is_none_or(|live| live.job_id != job_id) {
+        if inner.lock().live.get(&target).is_none_or(|live| live.job_id != job_id) {
             return;
         }
-        inner.evaluate_watchdog(platform);
+        inner.evaluate_watchdog(&target);
     }
 }
 
@@ -615,13 +643,13 @@ impl Inner {
         }
         state.loaded = true;
         for job in self.store.load() {
-            state.jobs.insert(job.platform, job);
+            state.jobs.insert(PlatformSetupTarget::of(&job), job);
         }
     }
 
     fn persist(&self, state: &State) {
         let jobs: Vec<PlatformSetupJobState> =
-            DevicePlatform::ALL.iter().filter_map(|platform| state.jobs.get(platform).cloned()).collect();
+            DevicePlatform::ALL.into_iter().flat_map(|platform| jobs_of(state, platform)).collect();
         if let Err(error) = self.store.save(&jobs) {
             LOG.warning("Platform setup jobs could not be saved", &[("reason", LogValue::error(&error))]);
         }
@@ -699,7 +727,14 @@ impl Inner {
                     .get(&platform)
                     .cloned()
                     .unwrap_or_else(|| PlatformSetupEntry::new(platform, PlatformSetupStatus::Checking));
-                entry.job = state.jobs.get(&platform).cloned();
+                (entry.component_jobs, entry.job) = (Vec::new(), None);
+                for job in jobs_of(state, platform) {
+                    if job.component.is_some() {
+                        entry.component_jobs.push(job);
+                    } else {
+                        entry.job = Some(job);
+                    }
+                }
                 entry
             })
             .collect();
@@ -709,23 +744,24 @@ impl Inner {
 
     async fn execute(
         self: Arc<Self>,
-        platform: DevicePlatform,
+        target: PlatformSetupTarget,
         job_id: String,
         provider: Arc<dyn PlatformSetupProvider>,
         steps: Vec<PlannedStep>,
         input: PlatformSetupRunInput,
         cancel: CancellationToken,
     ) {
+        let platform = target.platform;
         // Progress is applied as the provider reports it, so before the outcome.
-        let (inner, reported) = (Arc::downgrade(&self), job_id.clone());
+        let (inner, reported, of) = (Arc::downgrade(&self), job_id.clone(), target.clone());
         let progress: PlatformSetupProgressSink = Arc::new(move |update| {
             if let Some(inner) = inner.upgrade() {
-                inner.apply(&update, platform, &reported);
+                inner.apply(&update, &of, &reported);
             }
         });
         let run = async {
             for (index, step) in steps.iter().enumerate() {
-                self.enter(step.kind, index, platform, &job_id);
+                self.enter(step.kind, index, &target, &job_id);
                 let mut step_input = input.clone();
                 step_input.component.clone_from(&step.component);
                 provider.run(step.kind, step_input, progress.clone()).await?;
@@ -738,7 +774,7 @@ impl Inner {
             () = cancel.cancelled() => Some(None),
             result = run => result.err().map(Some),
         };
-        let reason = self.lock().live.get(&platform).and_then(|live| live.cancel_reason);
+        let reason = self.lock().live.get(&target).and_then(|live| live.cancel_reason);
         let outcome = match failure {
             None => PlatformSetupOutcome::Succeeded {},
             Some(failure) => outcome_of(failure.as_ref(), reason, platform),
@@ -749,13 +785,13 @@ impl Inner {
             provider.discard_partial_work().await;
         }
         // A component's job stays listed after it ends, next to the component: both say the same.
-        let detect_first = provider.optional_component().is_some();
+        let detect_first = target.component.is_some();
         let primary = self.providers.get(&platform).filter(|_| outcome != (PlatformSetupOutcome::Interrupted {}));
         if let Some(primary) = primary.filter(|_| detect_first) {
             let entry = self.detect_platform(primary.as_ref()).await;
             apply_detection(&mut self.lock(), entry);
         }
-        self.finish(platform, &job_id, outcome);
+        self.finish(&target, &job_id, outcome);
         if let Some(primary) = primary.filter(|_| !detect_first) {
             let entry = self.detect_platform(primary.as_ref()).await;
             let mut state = self.lock();
@@ -765,21 +801,21 @@ impl Inner {
         }
     }
 
-    /// The live job `job_id` of `platform`, while it is neither cancelled nor ended.
+    /// The live job `job_id` of `target`, while it is neither cancelled nor ended.
     fn running<'a>(
         state: &'a mut State,
-        platform: DevicePlatform,
+        target: &PlatformSetupTarget,
         job_id: &str,
     ) -> Option<(&'a mut PlatformSetupJobState, &'a mut Live)> {
-        let live = state.live.get_mut(&platform)?;
-        let job = state.jobs.get_mut(&platform)?;
+        let live = state.live.get_mut(target)?;
+        let job = state.jobs.get_mut(target)?;
         (live.job_id == job_id && live.cancel_reason.is_none() && job.outcome.is_none()).then_some((job, live))
     }
 
-    fn enter(&self, step: PlatformSetupStepKind, index: usize, platform: DevicePlatform, job_id: &str) {
+    fn enter(&self, step: PlatformSetupStepKind, index: usize, target: &PlatformSetupTarget, job_id: &str) {
         let mut state = self.lock();
         let now = self.clock.now();
-        let Some((job, live)) = Self::running(&mut state, platform, job_id) else { return };
+        let Some((job, live)) = Self::running(&mut state, target, job_id) else { return };
         job.phase = match step {
             PlatformSetupStepKind::Download => PlatformSetupPhase::Preparing,
             PlatformSetupStepKind::Install => PlatformSetupPhase::Installing,
@@ -795,10 +831,10 @@ impl Inner {
         self.persist(&state);
     }
 
-    fn apply(self: &Arc<Self>, update: &PlatformSetupProgress, platform: DevicePlatform, job_id: &str) {
+    fn apply(self: &Arc<Self>, update: &PlatformSetupProgress, target: &PlatformSetupTarget, job_id: &str) {
         let mut state = self.lock();
         let now = self.clock.now();
-        let Some((job, live)) = Self::running(&mut state, platform, job_id) else { return };
+        let Some((job, live)) = Self::running(&mut state, target, job_id) else { return };
         let before = job.phase;
         if let Some(resumed) = update.resumed_from_bytes {
             // The provider resumed a partial file: the job can be resumed after a cancel or
@@ -855,15 +891,15 @@ impl Inner {
         }
     }
 
-    fn finish(&self, platform: DevicePlatform, job_id: &str, outcome: PlatformSetupOutcome) {
+    fn finish(&self, target: &PlatformSetupTarget, job_id: &str, outcome: PlatformSetupOutcome) {
         let mut state = self.lock();
-        if state.live.get(&platform).is_none_or(|live| live.job_id != job_id) || !state.jobs.contains_key(&platform) {
+        if state.live.get(target).is_none_or(|live| live.job_id != job_id) || !state.jobs.contains_key(target) {
             return;
         }
-        let watchers = state.live.remove(&platform).map(|live| live.watchers);
+        let watchers = state.live.remove(target).map(|live| live.watchers);
         drop(watchers);
         let now = self.clock.now();
-        let Some(job) = state.jobs.get_mut(&platform) else { return };
+        let Some(job) = state.jobs.get_mut(target) else { return };
         job.outcome = Some(outcome);
         job.bytes_per_second = None;
         job.updated_at = now;
@@ -875,7 +911,7 @@ impl Inner {
         LOG.info(
             "Platform setup ended",
             &[
-                ("platform", LogValue::public(platform.as_str())),
+                ("platform", LogValue::public(target.platform.as_str())),
                 ("failures", LogValue::public(job.consecutive_failures)),
             ],
         );
@@ -888,14 +924,14 @@ impl Inner {
     fn request_cancel(
         &self,
         state: &mut State,
-        platform: DevicePlatform,
+        target: &PlatformSetupTarget,
         reason: CancelReason,
     ) -> Option<watch::Receiver<bool>> {
         let now = self.clock.now();
-        let live = state.live.get_mut(&platform)?;
+        let live = state.live.get_mut(target)?;
         live.cancel_reason.get_or_insert(reason);
         let (cancel, done) = (live.cancel.clone(), live.done.clone());
-        if let Some(job) = state.jobs.get_mut(&platform)
+        if let Some(job) = state.jobs.get_mut(target)
             && job.outcome.is_none()
             && job.phase != PlatformSetupPhase::Cancelling
         {
@@ -908,11 +944,11 @@ impl Inner {
         Some(done)
     }
 
-    fn evaluate_watchdog(&self, platform: DevicePlatform) {
+    fn evaluate_watchdog(&self, target: &PlatformSetupTarget) {
         let mut state = self.lock();
         let network_down = state.network_down;
-        let Some(job_id) = state.live.get(&platform).map(|live| live.job_id.clone()) else { return };
-        let Some((job, live)) = Self::running(&mut state, platform, &job_id) else { return };
+        let Some(job_id) = state.live.get(target).map(|live| live.job_id.clone()) else { return };
+        let Some((job, live)) = Self::running(&mut state, target, &job_id) else { return };
         if !matches!(
             job.phase,
             PlatformSetupPhase::Downloading | PlatformSetupPhase::Stalled | PlatformSetupPhase::WaitingNetwork
@@ -954,7 +990,7 @@ impl Inner {
             LOG.debug(
                 "Platform setup phase changed by the watchdog",
                 &[
-                    ("platform", LogValue::public(platform.as_str())),
+                    ("platform", LogValue::public(target.platform.as_str())),
                     ("from", LogValue::public(before.as_str())),
                     ("to", LogValue::public(job.phase.as_str())),
                 ],
@@ -963,20 +999,27 @@ impl Inner {
             self.persist(&state);
         }
         if let Some(reason) = abort {
-            self.request_cancel(&mut state, platform, reason);
+            self.request_cancel(&mut state, target, reason);
         }
     }
 
     fn network_changed(&self, reachable: bool) {
-        let platforms: Vec<DevicePlatform> = {
+        let targets: Vec<PlatformSetupTarget> = {
             let mut state = self.lock();
             state.network_down = !reachable;
-            state.live.keys().copied().collect()
+            state.live.keys().cloned().collect()
         };
-        for platform in platforms {
-            self.evaluate_watchdog(platform);
+        for target in &targets {
+            self.evaluate_watchdog(target);
         }
     }
+}
+
+/// The platform's own job, then its components' in the order of their names.
+fn jobs_of(state: &State, platform: DevicePlatform) -> Vec<PlatformSetupJobState> {
+    let mut jobs: Vec<_> = state.jobs.values().filter(|job| job.platform == platform).cloned().collect();
+    jobs.sort_by(|a, b| a.component.cmp(&b.component));
+    jobs
 }
 
 /// A finished job stays until the next start or until the platform is `ready`. An optional component's
@@ -985,11 +1028,9 @@ fn apply_detection(state: &mut State, entry: PlatformSetupEntry) {
     let platform = entry.platform;
     let ready = entry.status == PlatformSetupStatus::Ready;
     state.entries.insert(platform, entry);
-    if ready
-        && !state.live.contains_key(&platform)
-        && state.jobs.get(&platform).is_some_and(|job| job.outcome.is_some() && job.component.is_none())
-    {
-        state.jobs.remove(&platform);
+    let own = PlatformSetupTarget::from(platform);
+    if ready && !state.live.contains_key(&own) && state.jobs.get(&own).is_some_and(|job| job.outcome.is_some()) {
+        state.jobs.remove(&own);
     }
 }
 
@@ -1049,22 +1090,22 @@ fn refuse_shutting_down(state: &State) -> TrailResult<()> {
 fn join(
     state: &State,
     requested: &PlatformSetupRunInput,
-    platform: DevicePlatform,
+    target: &PlatformSetupTarget,
 ) -> TrailResult<Option<PlatformSetupJobState>> {
-    let Some(live) = state.live.get(&platform) else { return Ok(None) };
+    let Some(live) = state.live.get(target) else { return Ok(None) };
     if live.request != *requested {
         LOG.debug(
             "Platform setup start refused: another request is running",
-            &[("platform", LogValue::public(platform.as_str()))],
+            &[("platform", LogValue::public(target.platform.as_str()))],
         );
         return Err(TrailError::new(
             TrailErrorCode::CapabilityUnavailable,
-            format!("A setup is already running for {}.", platform.as_str()),
+            format!("A setup is already running for {target}."),
         )
-        .detail("platform", platform.as_str())
+        .detail("platform", target.platform.as_str())
         .detail("reason", "setup_already_running"));
     }
-    Ok(state.jobs.get(&platform).cloned())
+    Ok(state.jobs.get(target).cloned())
 }
 
 /// `components` asks for a narrower plan than the platform's: only what the provider lists as

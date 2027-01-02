@@ -412,8 +412,9 @@ impl DaemonEnvironment for LiveEnvironment {
     async fn cancel_platform_setup(
         &self,
         platform: api::DevicePlatform,
+        component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
-        self.client.cancel_platform_setup(platform).await
+        self.client.cancel_platform_setup(platform, component).await
     }
 
     async fn detect_platform_setup(&self) -> TrailClientResult<TrailPlatformSetupSnapshot> {

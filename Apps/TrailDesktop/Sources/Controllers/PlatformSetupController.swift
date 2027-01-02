@@ -17,10 +17,7 @@ final class PlatformSetupController {
     }
 
     /// The last value the daemon pushed; nil until the first one arrives.
-    /// Its jobs are the platforms' own; an engine's job is in `engineJobs`.
     private(set) var snapshot: TrailPlatformSetupSnapshot?
-    /// The last job that installed or removed each platform's app instance engine.
-    private(set) var engineJobs: [DevicePlatform: TrailPlatformSetupJob] = [:]
     /// As `notices`, next to the engine's row.
     private(set) var engineNotices: [DevicePlatform: LocalizedStringResource] = [:]
     /// A failed action, shown next to the platform's row for a few seconds (a small failure is a
@@ -48,7 +45,7 @@ final class PlatformSetupController {
 
     /// The platform's app instance engine; nil when this Mac cannot run one.
     func engine(for platform: DevicePlatform) -> InstanceEngine? {
-        InstanceEngine(entry: entry(for: platform), job: engineJobs[platform])
+        InstanceEngine(entry: entry(for: platform))
     }
 
     /// An engine that is installed or on its way: app instances need nothing else from the platform.
@@ -86,8 +83,8 @@ final class PlatformSetupController {
         }
     }
 
-    func apply(_ pushed: TrailPlatformSetupSnapshot) {
-        let snapshot = separatingEngineJobs(pushed)
+    func apply(_ snapshot: TrailPlatformSetupSnapshot) {
+        noticeFailedRemovals(in: snapshot)
         for entry in snapshot.platforms {
             // No live job: nothing to keep. Between downloads of a live job the floor stays.
             guard let job = entry.job, job.outcome == nil else {
@@ -109,26 +106,19 @@ final class PlatformSetupController {
         self.snapshot = snapshot
     }
 
-    /// A component's job says nothing about the platform's simulator or emulator, so it leaves the entry.
-    private func separatingEngineJobs(_ pushed: TrailPlatformSetupSnapshot) -> TrailPlatformSetupSnapshot {
-        var snapshot = pushed
-        for index in snapshot.platforms.indices {
-            let platform = snapshot.platforms[index].platform
-            guard let job = snapshot.platforms[index].job, job.component == InstanceEngine.component else {
-                engineJobs[platform] = nil
-                continue
-            }
-            if case let .failed(failure)? = job.outcome, job.steps == [.remove],
-               let running = engineJobs[platform], running.id == job.id, running.outcome == nil {
-                showEngineNotice(
-                    failure == .inUse ? "instance_engine.failed.remove.in_use" : "instance_engine.failed.remove",
-                    for: platform
-                )
-            }
-            engineJobs[platform] = job
-            snapshot.platforms[index].job = nil
+    /// A removal that fails while the app watches it leaves the engine installed: only the notice says so.
+    private func noticeFailedRemovals(in pushed: TrailPlatformSetupSnapshot) {
+        for entry in pushed.platforms {
+            guard let job = InstanceEngine.job(of: entry), job.steps == [.remove],
+                  case let .failed(failure)? = job.outcome,
+                  let running = self.entry(for: entry.platform).flatMap(InstanceEngine.job),
+                  running.id == job.id, running.outcome == nil
+            else { continue }
+            showEngineNotice(
+                failure == .inUse ? "instance_engine.failed.remove.in_use" : "instance_engine.failed.remove",
+                for: entry.platform
+            )
         }
-        return snapshot
     }
 
     // MARK: Actions
@@ -210,7 +200,7 @@ final class PlatformSetupController {
         clearNotice(platform)
         Task {
             do {
-                try await service.cancelPlatformSetup(platform: platform)
+                try await service.cancelPlatformSetup(platform: platform, component: nil)
             } catch is CancellationError {
                 DesktopLog.runtime.debug("Platform setup cancel cancelled platform=\(platform, privacy: .public)")
             } catch {
@@ -244,7 +234,7 @@ final class PlatformSetupController {
     func cancelEngine(_ platform: DevicePlatform) {
         guard let service else { return }
         changeEngine(platform, action: "cancel", failure: { _ in "platform_setup.error.cancel" }) {
-            try await service.cancelPlatformSetup(platform: platform)
+            try await service.cancelPlatformSetup(platform: platform, component: InstanceEngine.component)
         }
     }
 

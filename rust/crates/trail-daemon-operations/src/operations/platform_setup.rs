@@ -2,7 +2,7 @@
 
 use trail_api as api;
 use trail_base::{DevicePlatform, TrailError, TrailErrorCode};
-use trail_daemon_application::PlatformSetupStart;
+use trail_daemon_application::{PlatformSetupStart, PlatformSetupTarget};
 
 use super::operations;
 use crate::call::Call;
@@ -67,8 +67,9 @@ async fn license(call: Call) -> OperationResult {
 
 async fn cancel(call: Call) -> OperationResult {
     let request: api::PlatformSetupCancelRequest = call.body()?;
-    let platform = trail_wire::device_platform(request.platform);
-    let job = call.application().platform_setup().cancel(platform).await;
+    let target =
+        PlatformSetupTarget { platform: trail_wire::device_platform(request.platform), component: request.component };
+    let job = call.application().platform_setup().cancel(target).await;
     OperationReply::json(&trail_wire::platform_setup_cancel_response(
         job.as_ref(),
         call.correlation_id(),

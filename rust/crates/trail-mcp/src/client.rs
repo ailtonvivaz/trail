@@ -223,6 +223,7 @@ pub trait TrailMcpClient: Send + Sync {
     async fn cancel_platform_setup(
         &self,
         _platform: api::DevicePlatform,
+        _component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
         Err(unavailable())
     }
@@ -1641,8 +1642,9 @@ impl TrailMcpClient for TrailClient {
     async fn cancel_platform_setup(
         &self,
         platform: api::DevicePlatform,
+        component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
-        TrailClient::cancel_platform_setup(self, platform).await
+        TrailClient::cancel_platform_setup(self, platform, component).await
     }
 
     async fn detect_platform_setup(&self) -> TrailClientResult<TrailPlatformSetupSnapshot> {

@@ -395,8 +395,8 @@ Protocol:
   Trail manages the installation. Setting up an outdated or damaged copy replaces it. Read the license with `getPlatformSetupLicense` before passing
   its id in `acceptedLicenses`. A managed engine can be removed locally with
   `POST /v0/platform-setup-components/remove` (`removePlatformComponent`, `{platform, component, confirm: true}`).
-  Its job has a `remove` step.
-  `POST /v0/platform-setup-cancellations` (`cancelPlatformSetup`) cancels the job and
+  Its job has a `remove` step. The engine's job is in `componentJobs` and runs beside the platform's `job`.
+  `POST /v0/platform-setup-cancellations` (`cancelPlatformSetup`, `{platform, component?}`) cancels one job and
   `POST /v0/platform-setup-detections` (`detectPlatformSetup`) detects again now. Facts are always
   re-detected; only the job is remembered (`platform-setup/jobs.json`). Each change goes out on the global topic
   `platformSetup` of `/v0/observations` (value = `PlatformSetupResponse`), with no polling.

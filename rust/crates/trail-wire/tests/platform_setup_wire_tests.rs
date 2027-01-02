@@ -100,6 +100,9 @@ fn entry(index: usize, reason: PlatformSetupReason, job: PlatformSetupJobState) 
         step(PlatformSetupStepKind::CreateDevice, None),
         in_use,
     ];
+    let mut of_component = job.clone();
+    of_component.component = Some("app-instance".to_owned());
+    entry.component_jobs = vec![of_component];
     entry.job = Some(job);
     entry.licenses =
         vec![PlatformSetupLicense { id: "android-sdk-license".to_owned(), accepted: index.is_multiple_of(2) }];
@@ -167,6 +170,8 @@ fn every_reason_step_phase_outcome_and_block_reaches_the_wire_and_survives_json(
     assert_eq!(first["plan"][3]["blockedBy"]["deviceId"], "emulator-5554");
     assert_eq!(first["plan"][3]["component"], "platform-tools");
     assert!(first["plan"][0].get("component").is_none_or(Value::is_null));
+    assert_eq!(first["componentJobs"][0]["component"], "app-instance");
+    assert_eq!(first["componentJobs"][0]["id"], first["job"]["id"]);
     assert_eq!(first["licenses"], json!([{ "id": "android-sdk-license", "accepted": true }]));
     // Only the optional package advertises a distribution.
     assert_eq!(

@@ -47,8 +47,8 @@ pub(crate) fn cancel_platform_setup() -> Tool {
     Tool {
         name: "cancel_platform_setup".into(),
         title: "Cancel platform setup".into(),
-        description: "Same as `trail setup cancel`. Stops the running setup job of `platform`, including a download another client (the Desktop, a second agent) may be watching. Read the result with get_platform_setup (`status`). Nothing happens when no job runs.".into(),
-        input_schema: schema::root_object(&[("platform", schema::enumeration(&values::<DevicePlatform>()))], &["platform"]),
+        description: "Same as `trail setup cancel`. Stops the running setup job of `platform`, or of its optional `component`, including a download another client (the Desktop, a second agent) may be watching. Read the result with get_platform_setup (`status`). Nothing happens when no job runs.".into(),
+        input_schema: schema::root_object(&[("component", schema::described_string("Optional component whose job to stop (`app-instance`).")),("platform", schema::enumeration(&values::<DevicePlatform>()))], &["platform"]),
         annotations: support::mutating_annotations("Cancel platform setup", true, true),
         output_schema: Some(schema::root_object(&[("confirmationRequired", schema::boolean()),("disk", disk_schema()),("job", job_schema()),("license", schema::object(&[("id", schema::string()),("text", schema::string())], &["id","text"])),("licenseRequired", schema::boolean()),("message", schema::string()),("operation", schema::enumeration(&["status","catalog","license","detect","start","cancel"])),("platforms", platforms_schema()),("started", schema::boolean())], &["operation"])),
         meta: None,
@@ -157,6 +157,7 @@ pub(super) fn platforms_schema() -> Value {
                     &["models", "systems"],
                 ),
             ),
+            ("componentJobs", schema::array(job_schema())),
             (
                 "components",
                 schema::array(schema::object(
@@ -306,6 +307,7 @@ struct RemoveArguments {
 #[derive(Deserialize)]
 struct CancelArguments {
     platform: Option<DevicePlatform>,
+    component: Option<String>,
 }
 
 #[derive(Default, Serialize)]
@@ -350,17 +352,20 @@ impl Answer {
             .platforms
             .iter()
             .flatten()
-            .map(|entry| {
+            .flat_map(|entry| {
+                let platform = entry.platform.as_str();
                 let running = entry.job.as_ref().filter(|job| job.outcome.is_none()).map(|job| job.phase.as_str());
-                format!("{} {}", entry.platform.as_str(), running.unwrap_or_else(|| state(entry)))
+                let components = entry.component_jobs.iter().filter(|job| job.outcome.is_none()).map(move |job| {
+                    format!("{platform} {} {}", job.component.as_deref().unwrap_or("component"), job.phase.as_str())
+                });
+                std::iter::once(format!("{platform} {}", running.unwrap_or_else(|| state(entry)))).chain(components)
             })
             .collect();
         if platforms.is_empty() {
             return "No platforms.".to_owned();
         }
-        let in_use = self.platforms.iter().flatten().any(|entry| {
-            let outcome = entry.job.as_ref().and_then(|job| job.outcome);
-            outcome == Some(TrailPlatformSetupOutcome::Failed { class: TrailPlatformSetupFailureClass::InUse })
+        let in_use = self.platforms.iter().flatten().flat_map(|entry| &entry.component_jobs).any(|job| {
+            job.outcome == Some(TrailPlatformSetupOutcome::Failed { class: TrailPlatformSetupFailureClass::InUse })
         });
         let next = if in_use {
             " The component was not changed because app instances are open. Discard them (list_instances, discard_instance), then try again."
@@ -422,10 +427,12 @@ async fn remove(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
 }
 
 async fn cancel(context: ToolContext, arguments: ToolArguments) -> ToolAnswer {
-    let arguments: CancelArguments = decode(arguments, &["platform"])?;
+    let arguments: CancelArguments = decode(arguments, &["platform", "component"])?;
     let platform = required(arguments.platform, "cancel")?;
-    let job = context.client.cancel_platform_setup(wire(platform)).await?;
-    let name = platform.as_str();
+    let component = arguments.component;
+    let name =
+        component.as_ref().map_or_else(|| platform.as_str().to_owned(), |id| format!("{} {id}", platform.as_str()));
+    let job = context.client.cancel_platform_setup(wire(platform), component).await?;
     let message = match &job {
         None => format!("No {name} setup was running."),
         Some(_) => format!("Cancelling the {name} setup. Check get_platform_setup (status) for the result."),

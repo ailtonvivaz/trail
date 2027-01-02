@@ -271,6 +271,9 @@ pub struct TrailPlatformSetupEntry {
     pub plan: Vec<TrailPlatformSetupStep>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub job: Option<TrailPlatformSetupJob>,
+    /// The last job of each optional component, which runs beside the platform's own.
+    #[serde(rename = "componentJobs", default, skip_serializing_if = "Vec::is_empty")]
+    pub component_jobs: Vec<TrailPlatformSetupJob>,
     /// Licenses the plan needs accepted; empty when none.
     pub licenses: Vec<TrailPlatformSetupLicense>,
     /// The models and systems a new device can be made from; `None` while the toolchain is
@@ -394,6 +397,12 @@ impl TryFrom<api::PlatformSetupEntry> for TrailPlatformSetupEntry {
             }),
             plan: source.plan.into_iter().map(TryInto::try_into).collect::<Result<_, _>>()?,
             job: source.job.map(TryInto::try_into).transpose()?,
+            component_jobs: source
+                .component_jobs
+                .unwrap_or_default()
+                .into_iter()
+                .map(TryInto::try_into)
+                .collect::<Result<_, _>>()?,
             licenses: source
                 .licenses
                 .unwrap_or_default()
@@ -618,9 +627,12 @@ pub fn platform_component_removal_request(
     api::PlatformComponentRemovalRequest { platform: wire_platform(platform), component, confirm }
 }
 
-/// The request that cancels the platform's running job.
-pub fn platform_setup_cancel_request(platform: DevicePlatform) -> api::PlatformSetupCancelRequest {
-    api::PlatformSetupCancelRequest { platform: wire_platform(platform) }
+/// The request that cancels the running job of the platform, or of one of its optional components.
+pub fn platform_setup_cancel_request(
+    platform: DevicePlatform,
+    component: Option<String>,
+) -> api::PlatformSetupCancelRequest {
+    api::PlatformSetupCancelRequest { platform: wire_platform(platform), component }
 }
 
 #[cfg(test)]

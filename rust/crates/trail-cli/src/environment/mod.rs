@@ -360,6 +360,7 @@ pub trait DaemonEnvironment: Send + Sync {
     async fn cancel_platform_setup(
         &self,
         _platform: api::DevicePlatform,
+        _component: Option<String>,
     ) -> TrailClientResult<Option<TrailPlatformSetupJob>> {
         Err(unconfigured("No cancel platform setup operation was configured."))
     }

@@ -182,8 +182,15 @@ async fn a_confirmed_removal_only_runs_the_optional_step() {
     let request = json!({"platform":"ios", "component":"app-instance", "confirm":true});
     let response = daemon.json("removePlatformComponent", &request).await;
     assert_eq!(response["job"]["steps"], json!(["remove"]));
-    let ended = daemon.json("cancelPlatformSetup", &json!({"platform":"ios"})).await;
+    // The platform's own setup is another job, and it has none.
+    let nothing = daemon.json("cancelPlatformSetup", &json!({"platform":"ios"})).await;
+    assert_eq!(nothing.get("job"), None);
+    let entry = daemon.json("getPlatformSetup", &Value::Null).await["platforms"][0].clone();
+    assert_eq!(entry.get("job"), None);
+    assert_eq!(entry["componentJobs"][0]["id"], response["job"]["id"]);
+    let ended = daemon.json("cancelPlatformSetup", &json!({"platform":"ios", "component":"app-instance"})).await;
     assert_eq!(ended["job"]["id"], response["job"]["id"]);
+    assert_eq!(ended["job"]["outcome"], "cancelled");
 }
 
 #[tokio::test]

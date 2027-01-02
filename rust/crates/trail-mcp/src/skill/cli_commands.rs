@@ -99,7 +99,7 @@ pub const CLI_COMMANDS: &[(&str, &str)] = &[
         "start_platform_setup",
         "trail setup start <platform> --confirm [--accept-license <id>…] [--component platform-tools|app-instance]",
     ),
-    ("cancel_platform_setup", "trail setup cancel <platform>"),
+    ("cancel_platform_setup", "trail setup cancel <platform> [--component <id>]"),
     ("remove_platform_component", "trail setup remove <platform> --component app-instance --confirm"),
     ("export_diagnostics", "trail diagnostics export"),
     ("get_quit_settings", "trail quit-settings"),

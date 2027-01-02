@@ -323,6 +323,8 @@ public struct TrailPlatformSetupEntry: Codable, Hashable, Sendable {
     /// What a start would do now, in order; empty when ready.
     public var plan: [TrailPlatformSetupStep]
     public var job: TrailPlatformSetupJob?
+    /// The last job of each optional component, which runs beside the platform's own.
+    public var componentJobs: [TrailPlatformSetupJob]
     /// Licenses the plan needs accepted; empty when none.
     public var licenses: [TrailPlatformSetupLicense]
     /// The models and systems a new device can be made from; nil while the toolchain is missing.
@@ -341,9 +343,11 @@ public struct TrailPlatformSetupEntry: Codable, Hashable, Sendable {
         job: TrailPlatformSetupJob? = nil,
         licenses: [TrailPlatformSetupLicense] = [],
         catalog: TrailPlatformSetupCatalog? = nil,
-        components: [TrailPlatformComponent] = []
+        components: [TrailPlatformComponent] = [],
+        componentJobs: [TrailPlatformSetupJob] = []
     ) {
         self.components = components
+        self.componentJobs = componentJobs
         self.catalog = catalog
         self.licenses = licenses
         self.platform = platform
@@ -456,11 +460,13 @@ extension TrailClient {
         }
     }
 
-    /// Cancels the platform's running job; nil when none ran.
+    /// Cancels the running job of the platform, or of one of its optional components; nil when none ran.
     @discardableResult
-    public func cancelPlatformSetup(platform: DevicePlatform) async throws -> TrailPlatformSetupJob? {
+    public func cancelPlatformSetup(
+        platform: DevicePlatform, component: String? = nil
+    ) async throws -> TrailPlatformSetupJob? {
         try await withEnsuredHostWire {
-            try await $0.cancelPlatformSetup(platform: platform)
+            try await $0.cancelPlatformSetup(platform: platform, component: component)
         }
     }
 
@@ -534,7 +540,8 @@ enum PlatformSetupWireMapper {
                         )
                     }
                 )
-            }
+            },
+            componentJobs: (source.componentJobs ?? []).map(job)
         )
     }
 
