@@ -24,7 +24,7 @@ tempfile.workspace = true
 tokio.workspace = true
 plist = { version = "1", default-features = false }
 # SQLite itself is compiled in (public domain), so no host needs one.
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

@@ -11,14 +11,14 @@ name = "trail_idevice"
 
 [dependencies]
 # Only what the I1 slices use: usbmuxd + lockdown + CoreDeviceProxy tunnel + RSD + display stream + HID
-# + notification proxy + os_trace. No remote_pairing, no DDI download.
+# + notification proxy + os_trace. No remote_pairing, no DDI download, no `pair`: Trail reads the pair record
+# the Mac already has, and making one would bring `rsa` in.
 idevice = { path = "../vendor/idevice", default-features = false, features = [
   "aws-lc",
   "usbmuxd",
   "tcp",
   "heartbeat",
   "diagnostics_relay",
-  "pair",
   "core_device_proxy",
   "tunnel_tcp_stack",
   "rsd",

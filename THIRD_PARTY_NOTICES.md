@@ -54,7 +54,7 @@ The DTX message framing used by the remoteAXService client follows go-ios `ios/d
 
 ## Rust crates of the physical iPhone connection
 
-128 crates in the normal dependency graph (126 third-party, plus the vendored `idevice` and Trail's own
+103 crates in the normal dependency graph (101 third-party, plus the vendored `idevice` and Trail's own
 `trail-idevice`), all under permissive licenses (MIT, Apache-2.0, ISC, BSD-2/3-Clause, Zlib, CC0-1.0, 0BSD,
 Unicode-3.0, Unlicense); none copyleft. Holders and the full license texts are in
 `THIRD_PARTY_LICENSES.txt` (the same text as `Credits.rtf` in the About panel); the per-crate license

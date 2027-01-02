@@ -50,12 +50,12 @@ impl AndroidAppDataSqliteDatabase {
     /// that stopped waiting stops the work.
     pub fn open_cancellable(path: &Path, cancelled: Arc<AtomicBool>) -> TrailResult<Self> {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let connection = Connection::open_with_flags(path, flags)
+        let mut connection = Connection::open_with_flags(path, flags)
             .map_err(|error| database_error(format!("Could not open the snapshot: {error}")))?;
         connection.busy_timeout(Duration::from_secs(2)).map_err(database_error)?;
         let length = i32::try_from(AppDataLimits::MAXIMUM_FILE_BYTES).unwrap_or(i32::MAX);
         connection.set_limit(Limit::SQLITE_LIMIT_LENGTH, length).map_err(database_error)?;
-        connection.progress_handler(1_000, Some(move || cancelled.load(Ordering::Relaxed)));
+        connection.progress_handler(1_000, Some(move || cancelled.load(Ordering::Relaxed))).map_err(database_error)?;
         connection
             .execute_batch("PRAGMA query_only=ON")
             .map_err(|error| database_error(format!("Could not enforce query-only mode: {error}")))?;
