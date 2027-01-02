@@ -195,7 +195,7 @@ impl Inner {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod instance_tests {
     use super::*;
     use crate::{

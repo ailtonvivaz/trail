@@ -1,5 +1,4 @@
 //! The process behind one authenticated control port supplies its own counters.
-#[cfg(unix)]
 pub(super) mod data;
 pub(super) mod logs;
 pub(super) mod network;
@@ -64,21 +63,17 @@ impl Inspection for Control {
         Ok(self.running.logs.follow(self.running.ended.clone()))
     }
 
-    #[cfg(unix)]
     async fn sources(&self) -> TrailResult<AppDataSourceListPayload> {
         self.app_reader()?.list_sources().await
     }
-    #[cfg(unix)]
     async fn content(&self, source: &str) -> TrailResult<AppDataContent> {
         self.app_reader()?.read_content(source).await
     }
-    #[cfg(unix)]
     async fn table(&self, request: &AppDataReadTableRequest) -> TrailResult<AppDataTablePage> {
         self.app_reader()?
             .read_table(&request.source_id, &request.table, request.offset, request.limit, request.include_internal)
             .await
     }
-    #[cfg(unix)]
     fn data_changes(&self) -> TrailResult<Option<EventStream<()>>> {
         self.observe_data()
     }

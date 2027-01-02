@@ -83,7 +83,6 @@ fn the_launcher_the_runtime_and_the_release_are_checked_before_starting() {
     assert!(package.verify().is_err());
 }
 
-#[cfg(unix)]
 #[test]
 fn refuses_linked_output_and_an_untrusted_recovery_directory() {
     use std::os::unix::fs::symlink;

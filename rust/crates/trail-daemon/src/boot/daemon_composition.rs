@@ -18,9 +18,7 @@ use trail_android_emulator::{
 use trail_android_setup::{AndroidPlatformSetupProvider, system_free_disk_bytes};
 use trail_android_stream::H264EncoderFactory;
 use trail_android_tools::{AndroidDevicePlatform, AndroidEmulatorMicrophoneProvider, AndroidEmulatorPlatform};
-use trail_base::{
-    Buffering, DeviceNamespace, DevicePlatform, EventStream, OwnedTask, SharedClock, TrailResult, event_stream,
-};
+use trail_base::{Buffering, DeviceNamespace, EventStream, OwnedTask, SharedClock, TrailResult, event_stream};
 use trail_daemon_application::{DaemonApplication, DaemonApplicationConfiguration, PlatformSetupNetworkMonitoring};
 use trail_daemon_operations::{OperationServices, OperationTable};
 use trail_daemon_runtime::{
@@ -359,6 +357,7 @@ impl DaemonComposition {
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         {
             use super::instance_setup::InstanceSetup;
+            use trail_base::DevicePlatform;
             let engines: [(DevicePlatform, Arc<dyn trail_instance::packages::PackagedEngine>); 2] =
                 [(DevicePlatform::Ios, ios_engine), (DevicePlatform::Android, android_engine)];
             for (platform, engine) in engines {

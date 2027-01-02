@@ -2,6 +2,7 @@
 //! identity. No recovery path accepts an arbitrary directory from a file or the APK.
 use std::fs::{self, File};
 use std::io::Read;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -241,11 +242,7 @@ impl Journal {
         let token = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
         let root = scratch(&path, &name)?;
         let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
+        builder.mode(0o700);
         builder.create(&root).map_err(|_| cleanup_required())?;
         let id = file_identity(&root).map_err(|_| cleanup_required())?;
         let record = Record { name, root: root.clone(), volume: id.volume, inode: id.inode, token, process: None };
@@ -274,7 +271,6 @@ impl Journal {
         self.record.process.as_ref().ok_or_else(cleanup_required)
     }
 
-    #[cfg(unix)]
     pub fn owns_directory(&self, file: &File) -> TrailResult<bool> {
         let id = open_file_identity(file).map_err(|_| cleanup_required())?;
         Ok(id.is_directory && id.volume == self.record.volume && id.inode == self.record.inode)

@@ -1,4 +1,7 @@
 //! A local Android app Session backed by a separately installed runtime.
+
+#![cfg(unix)]
+
 mod audio;
 mod camera;
 mod channel;
@@ -120,10 +123,7 @@ impl InstanceEngine for AndroidInstanceEngine {
             channel.fold = fold.clone();
             channel.screen().await?;
             surface::revision(&mut channel).await?;
-            #[cfg(unix)]
             let data = inspection::data::open(&running, &app, &mut channel).await;
-            #[cfg(not(unix))]
-            let data = ();
             if cancel.is_cancelled() {
                 return Err(lifecycle::cancelled());
             }
@@ -148,7 +148,6 @@ impl InstanceEngine for AndroidInstanceEngine {
                     fold,
                     initial_zone: Default::default(),
                     cpu: Mutex::default(),
-                    #[cfg(unix)]
                     data,
                     drawing: drawing::control(port, running.journal.record.token.clone()),
                     clock: self.clock.clone(),
@@ -180,7 +179,6 @@ struct Control {
     camera: Option<Mutex<camera::State>>,
     initial_zone: std::sync::OnceLock<String>,
     cpu: Mutex<trail_instance::CpuTime>,
-    #[cfg(unix)]
     data: Option<inspection::data::Storage>,
     running: Running,
     app: String,
@@ -234,7 +232,6 @@ impl InstanceControl for Control {
         let mut features = gestures::features();
         features.extend(simulation::features(&self.declarations));
         features.extend([Feature::Performance, Feature::Logs]);
-        #[cfg(unix)]
         if self.data.is_some() {
             features.push(Feature::AppData);
         }

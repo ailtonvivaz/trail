@@ -1,4 +1,7 @@
 //! An iOS app instance is driven through a verified, separately supplied CLI package.
+
+#![cfg(unix)]
+
 mod active;
 mod audio;
 mod channel;
