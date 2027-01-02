@@ -185,9 +185,15 @@ mod platform {
     use crate::{DaemonInfrastructureError, DaemonInfrastructureResult};
 
     pub(super) fn lookup(process_id: i32) -> DaemonInfrastructureResult<DaemonProcessIdentityLookup> {
-        if let Ok(information) = pidinfo::<BSDInfo>(process_id, 0)
+        // A non-zero argument also finds a process that is ending or waiting to be collected.
+        // Without it the call fails for one that `kill` still answers for.
+        if let Ok(information) = pidinfo::<BSDInfo>(process_id, 1)
             && information.pbi_pid == process_id as u32
         {
+            // One that exited keeps its entry until its parent collects it.
+            if information.pbi_status == libc::SZOMB {
+                return Ok(DaemonProcessIdentityLookup::NotRunning);
+            }
             return Ok(DaemonProcessIdentityLookup::Running(DaemonProcessStartIdentity::darwin(
                 process_id,
                 information.pbi_start_tvsec,
@@ -342,18 +348,17 @@ mod tests {
     fn a_process_that_exited_is_not_running_before_its_parent_collects_it() {
         let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let process_id = i32::try_from(child.id()).unwrap();
-        let is_running = || {
-            matches!(SystemDaemonProcessIdentityReader.lookup(process_id), Ok(DaemonProcessIdentityLookup::Running(_)))
-        };
+        let lookup = || SystemDaemonProcessIdentityReader.lookup(process_id);
+        let is_running = || matches!(lookup(), Ok(DaemonProcessIdentityLookup::Running(_)));
         assert!(is_running());
         child.kill().unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while is_running() && std::time::Instant::now() < deadline {
             std::thread::yield_now();
         }
-        let running = is_running();
+        let ended = lookup();
         child.wait().unwrap();
-        assert!(!running);
+        assert_eq!(ended, Ok(DaemonProcessIdentityLookup::NotRunning));
     }
 
     #[test]

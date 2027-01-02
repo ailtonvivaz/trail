@@ -356,6 +356,23 @@ mod instance_tests {
     }
 
     #[tokio::test]
+    async fn an_app_that_exited_and_was_not_collected_yet_counts_as_stopped() {
+        let (_root, mut child, journal) = stuck(|pid| identity::process_start_identity(pid).unwrap());
+        let pid = child.id();
+        let start = identity::process_start_identity(pid).unwrap();
+        child.kill().unwrap();
+        // This test is the parent and collects it only at the end.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while identity::evidence(pid, &start) == IdentityEvidence::Matching && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        let clock: SharedClock = Arc::new(trail_base::testing::FakeRuntimeClock::new(1));
+        let result = stop_abandoned(&journal, &clock).await;
+        child.wait().unwrap();
+        result.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_process_that_only_reuses_the_number_is_never_stopped() {
         let (_root, mut child, journal) = stuck(|_| "another start".to_owned());
         let clock: SharedClock = Arc::new(trail_base::testing::FakeRuntimeClock::new(1));
