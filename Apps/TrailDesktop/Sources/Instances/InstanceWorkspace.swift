@@ -105,6 +105,7 @@ struct InstanceWorkspace: View {
             let count = String(localized: "filters.count \(board.shown.count) \(board.cards.count)")
             let platforms = board.platform == .all ? [] : [String(localized: board.platform.localizedTitle)]
             let apps = options.filter { board.applications.contains($0.id) }.map(\.title)
+                .reduce(into: [String]()) { names, name in if !names.contains(name) { names.append(name) } }
             return ([count] + apps + platforms).joined(separator: " · ")
         }
         if board.cards.isEmpty { return "" }
@@ -182,10 +183,9 @@ struct InstanceWorkspace: View {
     private var options: [FilterChoice] {
         var result: [String: FilterChoice] = [:]
         for item in board.cards {
-            guard let id = item.applicationID else { continue }
+            guard let application = item.applicationID, let id = item.appKey else { continue }
             if result[id] == nil {
-                let name = state.builds.name(for: item)
-                result[id] = FilterChoice(id: id, title: name, subtitle: id == name ? nil : id)
+                result[id] = .app(application, name: state.builds.name(for: item), on: item.platform)
             }
             if let icon = state.builds.icon(for: item) { result[id]?.icon = icon }
             if board.platform.includes(isAndroid: item.isAndroid) { result[id]?.count += 1 }
@@ -202,8 +202,7 @@ struct InstanceWorkspace: View {
         .popover(isPresented: $board.filterPresented, arrowEdge: .top) {
             ApplicationFilterPanel(
                 apps: options, selected: $board.applications, visible: board.shown.count,
-                total: board.cards.count, hasFilters: board.hasFilters, clear: board.clearFilters,
-                close: { board.filterPresented = false }
+                total: board.cards.count, hasFilters: board.hasFilters, clear: board.clearFilters
             ) {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("instance.platform").font(.headline)

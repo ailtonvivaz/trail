@@ -224,7 +224,7 @@ struct DesktopAppInstanceTests {
         let second = app("b", .android)
         let other = app("c", .ios, "com.example.other")
         board.reconcile([first, second, other])
-        #expect(board.cards.compactMap(\.ordinal) == [1, 2, 1])
+        #expect(board.cards.compactMap(\.ordinal) == [1, 1, 1])
         let item = try #require(board.card(deviceID: second.id))
         board.expand(item)
         board.platform = .iOS
@@ -232,14 +232,17 @@ struct DesktopAppInstanceTests {
         #expect(board.focused == nil)
         #expect(board.selection.isEmpty)
         #expect(board.shown.compactMap(\.deviceID) == [first.id, other.id])
-        board.applications = [other.applicationID]
+        board.platform = .all
+        board.applications = [try #require(item.appKey)]
+        #expect(board.shown.compactMap(\.deviceID) == [second.id])
+        board.applications = [try #require(board.card(deviceID: other.id)?.appKey)]
         #expect(board.shown.compactMap(\.deviceID) == [other.id])
         board.reconcile([other, second, app("d", .ios)])
         board.reveal(second.id)
         #expect(!board.hasFilters)
         #expect(board.single === item)
-        #expect(item.ordinal == 2)
-        #expect(board.cards.last?.ordinal == 3)
+        #expect(item.ordinal == 1)
+        #expect(board.cards.last?.ordinal == 2)
     }
 
     @Test("The order of a drop survives reversed launch receipts and observations")
@@ -373,7 +376,9 @@ struct DesktopAppInstanceTests {
         #expect(options.devices.map(\.count) == [1, 0])
         gallery.applications.insert(b)
         #expect(gallery.filtered(entries).map(\.id) == ["3"])
+        let both = [sample("5", "ios-simulator:ONE", a), sample("6", "android-emulator:Pixel", a)]
         gallery.clearFilters()
+        #expect(gallery.options(for: both).apps.compactMap(\.subtitle) == ["Android · " + a, "iOS · " + a])
         #expect(!gallery.hasFilters)
         #expect(gallery.filtered(entries).count == 4)
     }

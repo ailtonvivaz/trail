@@ -1,13 +1,33 @@
 import AppKit
 import SwiftUI
+import TrailMirror
 
-/// The identifier is the filter key. Two builds may have the same display name.
+/// The identifier is the filter key. Two builds may have the same display name, and an app for iOS
+/// and its Android version may even share their identifier: they are two apps here.
 struct FilterChoice: Identifiable {
     let id: String
     let title: String
     var subtitle: String?
     var icon: DesktopApplicationIcon?
     var count = 0
+
+    static func appKey(_ application: String, on platform: DeviceFilter.Platform?) -> String {
+        switch platform {
+        case .iOS: "ios/" + application
+        case .android: "android/" + application
+        case .all, nil: application
+        }
+    }
+
+    static func app(
+        _ application: String, name: String, on platform: DeviceFilter.Platform?, icon: DesktopApplicationIcon? = nil
+    ) -> Self {
+        let details = [platform.map { String(localized: $0.localizedTitle) }, application == name ? nil : application]
+        let subtitle = details.compactMap { $0 }.joined(separator: " · ")
+        return Self(
+            id: appKey(application, on: platform), title: name, subtitle: subtitle.isEmpty ? nil : subtitle, icon: icon
+        )
+    }
 
     static func sorted(_ choices: [String: Self]) -> [Self] {
         choices.values.sorted {
@@ -101,7 +121,6 @@ struct ApplicationFilterPanel<Scope: View>: View {
     let total: Int
     let hasFilters: Bool
     let clear: () -> Void
-    let close: () -> Void
     @ViewBuilder let scope: () -> Scope
     @State private var query = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -151,7 +170,6 @@ struct ApplicationFilterPanel<Scope: View>: View {
                     query = ""
                 }
                 .disabled(!hasFilters && query.isEmpty)
-                Button("action.ok", action: close).keyboardShortcut(.defaultAction)
             }
         }
         .controlSize(.regular)

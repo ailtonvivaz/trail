@@ -6,7 +6,14 @@ import TrailMirror
 import UniformTypeIdentifiers
 
 private extension DesktopCapture {
-    var appFilterID: String { capture.applicationID ?? applicationName.map { "name/" + $0 } ?? "" }
+    var appFilterID: String {
+        if let application = capture.applicationID { return FilterChoice.appKey(application, on: platform) }
+        return applicationName.map { "name/" + $0 } ?? ""
+    }
+    var platform: DeviceFilter.Platform? {
+        if deviceID.hasPrefix("android-") { return .android }
+        return deviceID.hasPrefix("ios-") ? .iOS : nil
+    }
     var deviceFilterID: String { deviceID.isEmpty ? "name/" + deviceName : deviceID }
 }
 
@@ -70,11 +77,14 @@ final class GalleryModel {
             let app = item.appFilterID
             guard !app.isEmpty else { continue }
             if apps[app] == nil {
-                let name = item.applicationName ?? app
-                apps[app] = FilterChoice(
-                    id: app, title: name, subtitle: app == name ? nil : item.capture.applicationID,
-                    icon: library.icon(for: app)
-                )
+                if let application = item.capture.applicationID {
+                    apps[app] = .app(
+                        application, name: item.applicationName ?? application, on: item.platform,
+                        icon: library.icon(for: application)
+                    )
+                } else {
+                    apps[app] = FilterChoice(id: app, title: item.applicationName ?? app)
+                }
             }
             if includesDevice(item) { apps[app]?.count += 1 }
         }
@@ -282,8 +292,7 @@ struct GalleryContent: View {
             let options = model.options
             ApplicationFilterPanel(
                 apps: options.apps, selected: $model.applications, visible: model.filtered.count,
-                total: model.items.count, hasFilters: model.hasFilters, clear: model.clearFilters,
-                close: { showingFilter = false }
+                total: model.items.count, hasFilters: model.hasFilters, clear: model.clearFilters
             ) {
                 if !options.devices.isEmpty {
                     DeviceFilterChoices(devices: options.devices, selected: $model.devices)

@@ -47,6 +47,8 @@ final class InstanceCard: Identifiable {
     var applicationID: String? { instance?.applicationID }
     var isAndroid: Bool { instance.map { $0.platform == .android } ?? (file?.pathExtension == "apk") }
     var platform: DeviceFilter.Platform { isAndroid ? .android : .iOS }
+    /// What filters and numbers the card: the same identifier on iOS and Android is two apps.
+    var appKey: String? { applicationID.map { FilterChoice.appKey($0, on: platform) } }
     var isOpening: Bool { instance == nil && error == nil }
     var isDiscarding: Bool { cancelling || instance?.state == .discarding }
     var canExpand: Bool { instance?.state == .ready && !cancelling }
@@ -84,7 +86,7 @@ final class InstanceBoard {
     var shown: [InstanceCard] {
         cards.filter { item in
             platform.includes(isAndroid: item.isAndroid)
-                && (applications.isEmpty || item.applicationID.map(applications.contains) == true)
+                && (applications.isEmpty || item.appKey.map(applications.contains) == true)
         }
     }
     var selected: [InstanceCard] { shown.filter { selection.contains($0.id) } }
@@ -137,7 +139,7 @@ final class InstanceBoard {
         guard !batches.isEmpty else { return }
         let local = cards.filter { $0.ordinal != nil && $0.batch.map(batches.contains) == true }
         for group in Dictionary(grouping: local, by: \.batch).values {
-            for siblings in Dictionary(grouping: group, by: \.applicationID).values where siblings.count > 1 {
+            for siblings in Dictionary(grouping: group, by: \.appKey).values where siblings.count > 1 {
                 let numbers = siblings.compactMap(\.ordinal).sorted()
                 for (item, number) in zip(siblings, numbers) where item.ordinal != number {
                     if let instance = item.instance { item.attach(instance, ordinal: number) }
@@ -163,7 +165,7 @@ final class InstanceBoard {
                 item = InstanceCard()
                 cards.append(item)
             }
-            let key = instance.applicationID
+            let key = FilterChoice.appKey(instance.applicationID, on: instance.platform == .android ? .android : .iOS)
             if item.ordinal == nil {
                 ordinals[key, default: 0] += 1
                 if let batch = item.batch { changedBatches.insert(batch) }
@@ -171,7 +173,7 @@ final class InstanceBoard {
             item.attach(instance, ordinal: item.ordinal ?? ordinals[key, default: 1])
         }
         orderNumbers(in: changedBatches)
-        applications.formIntersection(instances.map(\.applicationID))
+        applications.formIntersection(cards.compactMap(\.appKey))
         pendingDiscard.removeAll { !current.contains($0) }
         if let pendingRelaunch, card(deviceID: pendingRelaunch)?.canExpand != true {
             self.pendingRelaunch = nil
