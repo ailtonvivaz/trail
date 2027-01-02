@@ -238,6 +238,7 @@ async fn shutdown_waits_for_input() {
         action: PlatformInputAction::Physical(PhysicalInputAction::Home),
         grounding: None,
         scrolls_past_screen_reader: false,
+        deadline: None,
     };
 
     let input_task = tokio::spawn({

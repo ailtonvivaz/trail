@@ -1286,6 +1286,7 @@ fn physical_platform_request(request: &InputActionRequest, action: &PhysicalInpu
         action: PlatformInputAction::Physical(action.clone()),
         grounding: None,
         scrolls_past_screen_reader: request.scrolls_past_screen_reader,
+        deadline: request.deadline,
     }
 }
 
@@ -1309,6 +1310,7 @@ fn grounded_platform_request(
             action: PlatformInputAction::Physical(PhysicalInputAction::MultiTouch(gesture.gesture(center))),
             grounding: Some(Box::new(grounded.grounding)),
             scrolls_past_screen_reader: false,
+            deadline: request.deadline,
         });
     }
     let target = grounded.native_target;
@@ -1337,6 +1339,7 @@ fn grounded_platform_request(
         action: PlatformInputAction::Element(grounded_action),
         grounding: Some(Box::new(grounded.grounding)),
         scrolls_past_screen_reader: false,
+        deadline: request.deadline,
     })
 }
 
@@ -1398,6 +1401,7 @@ fn ungrounded_platform_request(
         action: PlatformInputAction::Element(platform_action),
         grounding: None,
         scrolls_past_screen_reader: false,
+        deadline: request.deadline,
     })
 }
 

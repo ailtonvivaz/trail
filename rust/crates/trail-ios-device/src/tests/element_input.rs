@@ -170,6 +170,7 @@ impl Rig {
             action: PlatformInputAction::Element(action),
             grounding: Some(Box::new(grounding)),
             scrolls_past_screen_reader: false,
+            deadline: None,
         };
         self.phone.connection.perform_input(request).await
     }
@@ -328,6 +329,7 @@ async fn a_scroll_brakes_its_finger_and_a_persons_swipe_does_not() {
             action,
             grounding: None,
             scrolls_past_screen_reader: scrolls,
+            deadline: None,
         };
         rig.phone.connection.perform_input(request).await.unwrap();
         let path = rig.phone.generation.path.lock().unwrap().clone();

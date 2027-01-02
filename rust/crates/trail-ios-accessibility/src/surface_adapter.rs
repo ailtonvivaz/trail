@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use trail_base::TrailResult;
 use trail_ios_input::{
     IosAccessibilityFieldWriting, IosAccessibilitySurfaceReading, IosAccessibilityTree, IosAccessibilityTreeNode,
-    IosSimulatorFieldAtPoint, IosSimulatorFieldIdentity,
+    IosPointOccupants, IosSimulatorFieldAtPoint, IosSimulatorFieldIdentity,
 };
 use trail_ios_shared::{IosAccessibilityCandidate, IosAccessibilitySurface, IosFieldEditor, IosFocusMiss};
 use trail_runtime::{NormalizedPoint, ScreenGeometry, ScreenPoint};
@@ -99,16 +99,19 @@ impl IosAccessibilitySurfaceReading for IosAccessibilitySurfaceAdapter {
         Ok(Self::tree(&report, geometry))
     }
 
-    async fn element_at_point(
+    async fn occupants_at_point(
         &self,
         device_id: &str,
         point: NormalizedPoint,
         geometry: ScreenGeometry,
-    ) -> TrailResult<Option<IosAccessibilityCandidate>> {
+    ) -> TrailResult<IosPointOccupants> {
         // The same tree the element was grounded in: a part the assistive tree folds into its
         // container (a Maps button over the map) would read as covered there.
-        let node = self.inspector.perception_hit_test(device_id, screen_point(point, &geometry)?, geometry).await?;
-        Ok(node.as_ref().map(Self::candidate))
+        let hit = self.inspector.perception_hit_test(device_id, screen_point(point, &geometry)?, geometry).await?;
+        Ok(IosPointOccupants {
+            element: hit.element.as_ref().map(Self::candidate),
+            touch_recipient: hit.touch_recipient.as_ref().map(Self::candidate),
+        })
     }
 
     fn field_writer(&self) -> Option<&dyn IosAccessibilityFieldWriting> {

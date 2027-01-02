@@ -507,6 +507,7 @@ fn input(id: char, action: PlatformInputAction) -> PlatformInputActionRequest {
         action,
         grounding: None,
         scrolls_past_screen_reader: false,
+        deadline: None,
     }
 }
 

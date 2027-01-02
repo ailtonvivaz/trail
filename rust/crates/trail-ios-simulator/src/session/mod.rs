@@ -41,7 +41,9 @@ use trail_ios_toolchain::{
     IosSimulatorHostScreenGeometryResolving, IosSimulatorVersion, LOG, SharedCommandExecutor,
 };
 use trail_logging::LogValue;
-use trail_runtime::{PerceptionRequest, PlatformPerceptionObservation, PlatformScreenshot, SessionTeardownReport};
+use trail_runtime::{
+    PerceptionRequest, PlatformPerceptionObservation, PlatformScreenshot, ScreenCoverAge, SessionTeardownReport,
+};
 use trail_screen_recording::ScreenVideoSoundFiles;
 
 use display::DisplayState;
@@ -154,6 +156,7 @@ pub struct IosSimulatorSessionConnection {
     /// touches from a connection that came before it, so the first touch turns it off and on again.
     voice_over_predates_touch: AtomicBool,
     display: Mutex<DisplayState>,
+    cover_age: Mutex<ScreenCoverAge>,
     teardown: Mutex<Teardown>,
 }
 
@@ -199,6 +202,7 @@ impl IosSimulatorSessionConnection {
             read_voice_over_for_touch: parts.read_voice_over_for_touch,
             voice_over_predates_touch: AtomicBool::new(false),
             display: Mutex::default(),
+            cover_age: Mutex::default(),
             teardown: Mutex::new(Teardown::Open(Some(parts.release_reservation))),
         })
     }

@@ -18,7 +18,7 @@ use trail_logging::{Area, LogValue, Logger};
 use super::{ElementCoverage, ElementSighting, ElementWaitEvaluator, ElementWaitOutcome, ElementWaitState};
 use crate::input::{
     CoverageRule, CoverageStructure, ElementQueryResolver, GroundedElement, InputDuration, NormalizedPoint, Selection,
-    tap_refusal_reason,
+    TapHitTest, tap_refusal_reason,
 };
 use crate::perception::{PerceptionElement, PerceptionRole, PerceptionSnapshot};
 use crate::screen::ScreenRect;
@@ -1002,6 +1002,7 @@ impl Run<'_> {
                     .filter(|element| element.on_screen)
                     .and_then(|element| element.frame_in_screen_points);
                 let mut covered_by: Option<String> = None;
+                let mut under_screen = false;
                 if verdict.needs_coverage
                     && let Some(cause) = &sighting.tree_covered_by
                 {
@@ -1012,6 +1013,7 @@ impl Run<'_> {
                 {
                     match self.surface.probe_coverage((**grounding).clone()).await {
                         Ok(coverage) => {
+                            under_screen = coverage == Some(ElementCoverage::UnderScreen);
                             (verdict, covered_by) = ElementWaitEvaluator::applying(coverage.as_ref(), verdict)
                         }
                         // Same rule as the element wait: an unanswered probe proves nothing.
@@ -1033,6 +1035,22 @@ impl Run<'_> {
                         .then(|| sighting.system_overlay_owner.clone())
                         .flatten(),
                 });
+                if under_screen {
+                    // A swipe would land on the screen over the list. It leaves by itself.
+                    let wake =
+                        self.deadline.min(self.clock.now().wrapping_add(ScrollEngine::STALE_READ_PAUSE_NANOSECONDS));
+                    self.clock.sleep_until(wake).await;
+                    if self.clock.now() >= self.deadline {
+                        return Err(self.state.failure(
+                            TrailErrorCode::TargetNotActionable,
+                            "Another screen covers the element and did not leave in time.",
+                            Some(tap_refusal_reason::COVERED),
+                            vec![TrailErrorDetail::new("cause", TapHitTest::SCREEN_COVER)],
+                        ));
+                    }
+                    self.snapshot = self.read_fresh().await?;
+                    continue;
+                }
                 if verdict.satisfied || verdict.state == ElementWaitState::Present {
                     // A row can have a point on the screen but outside its list. Centre a clipped
                     // row at most once, then check the touch recipient again.

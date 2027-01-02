@@ -247,7 +247,7 @@ impl SessionSlot {
     pub(crate) async fn launch_application(
         &self,
         requested: Option<&str>,
-        options: ApplicationLaunchOptions,
+        mut options: ApplicationLaunchOptions,
         lease: &LeaseIdentity,
     ) -> TrailResult<ApplicationOperationReceipt> {
         let application_id = self.resolved_application_id(requested, lease)?;
@@ -260,6 +260,15 @@ impl SessionSlot {
         let completion = self
             .enqueue_mutation(lease, "application.launch", false, false, move |context| async move {
                 let relaunch = options.relaunch;
+                if relaunch
+                    && let Some(application_context) = &application_context
+                    && application_context.expect_relaunch(&launched)
+                {
+                    // In two steps, to know which process a late notice is about.
+                    connection.terminate_application(&launched).await?;
+                    application_context.relaunch_terminated();
+                    options.relaunch = false;
+                }
                 connection.launch_application(&launched, options).await?;
                 if let Some(application_context) = &application_context {
                     unless_retired(

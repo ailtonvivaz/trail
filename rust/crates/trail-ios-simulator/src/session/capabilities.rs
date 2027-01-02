@@ -31,7 +31,7 @@ use trail_runtime::{
 };
 use trail_stream::{PlatformScreenStreamSubscription, ScreenStreamOutputConnection};
 
-use super::IosSimulatorSessionConnection;
+use super::{IosSimulatorSessionConnection, locked};
 
 impl Capabilities for IosSimulatorSessionConnection {
     fn offer_capabilities(self: Arc<Self>, request: &mut CapabilityRequest) {
@@ -335,6 +335,7 @@ impl ApplicationConnection for IosSimulatorSessionConnection {
 
     async fn launch_application(&self, application_id: &str, options: ApplicationLaunchOptions) -> TrailResult<()> {
         self.require_available()?;
+        locked(&self.cover_age).clear();
         self.application_provider.launch_application(application_id, options).await
     }
 

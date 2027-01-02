@@ -5,7 +5,9 @@ use trail_base::{TrailError, TrailErrorCode, TrailResult};
 
 pub use trail_api::{ElementWaitState, ElementWaitUntil};
 
-use crate::input::{ElementMatchKind, ElementQuery, GroundedElement, NormalizedPoint, input_limits, match_fields};
+use crate::input::{
+    ElementMatchKind, ElementQuery, GroundedElement, NormalizedPoint, TapHitTest, input_limits, match_fields,
+};
 use crate::perception::PerceptionRole;
 use crate::screen::{ScreenPoint, ScreenRect};
 use crate::text::is_control_scalar;
@@ -120,6 +122,9 @@ pub enum ElementCoverage {
     Covered {
         cause: String,
     },
+    /// A screen of its own is drawn over the whole app (a launch screen, a transition panel). It
+    /// leaves by itself: wait for it, scrolling does not bring the element out from under it.
+    UnderScreen,
 }
 
 /// The answer of an element wait.
@@ -244,6 +249,9 @@ impl ElementWaitEvaluator {
             Some(ElementCoverage::Unconfirmed) => (Verdict::unmet(ElementWaitState::Present), None),
             Some(ElementCoverage::Covered { cause }) => {
                 (Verdict::unmet(ElementWaitState::Covered), Some(cause.clone()))
+            }
+            Some(ElementCoverage::UnderScreen) => {
+                (Verdict::unmet(ElementWaitState::Covered), Some(TapHitTest::SCREEN_COVER.to_owned()))
             }
             _ => (verdict, None),
         }

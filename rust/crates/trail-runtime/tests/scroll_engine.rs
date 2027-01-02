@@ -421,6 +421,25 @@ async fn an_unconfirmed_row_is_centred_only_when_clipped_by_the_list() {
 }
 
 #[tokio::test]
+async fn a_row_under_another_screen_is_waited_for_without_a_swipe() {
+    let mut list = ScrollingList::new(30, Mode::Ios);
+    let probes = Arc::new(AtomicUsize::new(0));
+    let counted = probes.clone();
+    list.probes = Some(Box::new(move || {
+        if counted.fetch_add(1, Ordering::SeqCst) < 3 { ElementCoverage::UnderScreen } else { ElementCoverage::Clear }
+    }));
+    let result = run(&list, "Row 2", ScrollDirection::Auto, 10).await.unwrap();
+    assert_eq!(result.element.map(|element| element.state), Some(ElementWaitState::Actionable));
+    assert_eq!((probes.load(Ordering::SeqCst), list.swipe_count()), (4, 0));
+
+    list.probes = Some(Box::new(|| ElementCoverage::UnderScreen));
+    let error = run(&list, "Row 2", ScrollDirection::Auto, 10).await.unwrap_err();
+    assert_eq!(error.code, TrailErrorCode::TargetNotActionable);
+    assert_eq!(error.detail_value("cause"), Some("another screen"));
+    assert_eq!(list.swipe_count(), 0);
+}
+
+#[tokio::test]
 async fn a_target_below_the_fold_auto_scrolls_down_inside_the_list_until_it_is_actionable() {
     let list = ScrollingList::new(40, Mode::Ios);
     let result = run(&list, "Row 25", ScrollDirection::Auto, 10).await.unwrap();

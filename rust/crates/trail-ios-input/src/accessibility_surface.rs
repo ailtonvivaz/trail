@@ -9,6 +9,16 @@ use trail_runtime::{NormalizedPoint, ScreenGeometry};
 
 use crate::perception_tree::IosAccessibilityTree;
 
+/// What a hit-test finds at a point, asked in the two ways the guest answers.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct IosPointOccupants {
+    /// The element accessibility has there. It looks through what is not an accessibility element.
+    pub element: Option<IosAccessibilityCandidate>,
+    /// What the app's own touch routing finds there, accessibility element or not. `None` also when
+    /// the guest did not say in time.
+    pub touch_recipient: Option<IosAccessibilityCandidate>,
+}
+
 #[async_trait]
 pub trait IosAccessibilitySurfaceReading: Send + Sync {
     /// Geometry is passed in rather than read here: the Session already owns the authority on which
@@ -20,12 +30,12 @@ pub trait IosAccessibilitySurfaceReading: Send + Sync {
 
     /// What is actually on top at this point. The accessibility tree has no `isHittable`, so this is
     /// the only way to learn that something covers the element.
-    async fn element_at_point(
+    async fn occupants_at_point(
         &self,
         device_id: &str,
         point: NormalizedPoint,
         geometry: ScreenGeometry,
-    ) -> TrailResult<Option<IosAccessibilityCandidate>>;
+    ) -> TrailResult<IosPointOccupants>;
 
     /// The writer of the same source, when it can identify fields.
     fn field_writer(&self) -> Option<&dyn IosAccessibilityFieldWriting> {

@@ -42,6 +42,7 @@ fn element(id: &str, action: PlatformElementInputAction) -> PlatformInputActionR
         action: PlatformInputAction::Element(action),
         grounding: None,
         scrolls_past_screen_reader: false,
+        deadline: None,
     }
 }
 

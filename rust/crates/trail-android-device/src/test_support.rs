@@ -641,6 +641,7 @@ pub(crate) fn request(id: &str, action: PhysicalInputAction) -> PlatformInputAct
         action: PlatformInputAction::Physical(action),
         grounding: None,
         scrolls_past_screen_reader: false,
+        deadline: None,
     }
 }
 

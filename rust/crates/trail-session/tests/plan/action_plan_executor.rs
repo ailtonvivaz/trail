@@ -21,7 +21,7 @@ use trail_runtime::{
     PerceptionRole, PlatformActionResult, PlatformInputAction, PlatformPerceptionNode, PlatformPerceptionObservation,
     PlatformScreenshot, ScreenGeometry, ScreenPixelSize, ScreenRect, ScrollRequest, ScrollResult,
     SessionCallConfirmation, SessionClientKind, SessionOperationKind, SynchronizationMode, SynchronizationResult,
-    SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming, SynchronizationWaitRequest,
+    SynchronizationSignal, SynchronizationTerminal, SynchronizationTiming, SynchronizationWaitRequest, TapHitTest,
 };
 use trail_session::testing::{
     FakeInputFixture, FakeOutputFixture, FakeRuntimeClock, FakeSessionAdapter, FakeSessionStage,
@@ -623,8 +623,12 @@ struct InterferingPerformer {
 
 enum Interference {
     Fail(TrailError),
+    /// The first input fails; the next ones run.
+    FailOnce(Mutex<Option<TrailError>>),
     /// The input runs, then the plan's caller cancels it.
     Cancel(CancellationToken),
+    /// The input runs, and has to say that its step ends then.
+    EndsAt(u64),
 }
 
 #[async_trait]
@@ -632,6 +636,17 @@ impl ActionStepPerformer for InterferingPerformer {
     async fn perform_input(&self, request: InputActionRequest) -> TrailResult<ActionReceipt> {
         match &self.on_input {
             Interference::Fail(error) => Err(error.clone()),
+            Interference::FailOnce(error) => {
+                let error = lock(error).take();
+                match error {
+                    Some(error) => Err(error),
+                    None => self.base.perform_input(request).await,
+                }
+            }
+            Interference::EndsAt(deadline) => {
+                assert_eq!(request.deadline, Some(*deadline));
+                self.base.perform_input(request).await
+            }
             Interference::Cancel(cancelled) => {
                 let receipt = self.base.perform_input(request).await?;
                 cancelled.cancel();
@@ -677,6 +692,42 @@ async fn an_input_whose_outcome_is_unknown_stops_the_plan_as_uncertain_and_is_no
     assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Failed, ActionPlanStepResultVerdict::Skipped]);
     assert!(result.steps[0].effect_uncertain);
     assert_eq!(result.steps[0].code.as_deref(), Some(TrailErrorCode::ActionOutcomeUnknown.as_str()));
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_step_stopped_by_a_screen_that_came_over_its_target_waits_again_and_taps() {
+    let fixture = fixture();
+    let plan = ActionPlan::new(vec![tap("Continue", 0, None, Some(InputCompletionPolicy::dispatch()))]);
+    // Actionable at 0 and 100 ms, and a screen over it by the time of the tap. The screen is not in
+    // the tree, so the reads at 100 and 200 ms are the same: only the wait knows that it left.
+    let result = fixture
+        .run_through(&plan, &[100, 200], |access| {
+            let covered = TapHitTest::under_screen_error("node-1", None);
+            let on_input = Interference::FailOnce(Mutex::new(Some(covered)));
+            (InterferingPerformer { base: access, on_input }, CancellationToken::new())
+        })
+        .await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
+    assert_eq!(fixture.input_details(), ["element:tap"]);
+    fixture.runtime.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_input_knows_when_its_step_ends() {
+    let fixture = fixture();
+    let plan = ActionPlan::new(vec![tap("Continue", 0, Some(2_000), Some(InputCompletionPolicy::dispatch()))]);
+    let result = fixture
+        .run_through(&plan, &[100], |access| {
+            (
+                InterferingPerformer { base: access, on_input: Interference::EndsAt(2_000_000_000) },
+                CancellationToken::new(),
+            )
+        })
+        .await;
+
+    assert_eq!(verdicts(&result), [ActionPlanStepResultVerdict::Passed]);
     fixture.runtime.shutdown().await;
 }
 

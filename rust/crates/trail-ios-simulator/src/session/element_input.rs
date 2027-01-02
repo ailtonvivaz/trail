@@ -7,18 +7,21 @@ use async_trait::async_trait;
 use trail_base::{ContinuousRuntimeClock, TrailError, TrailErrorCode, TrailErrorDetail, TrailResult};
 use trail_ios_input::{
     IosAccessibilityFieldWriting, IosAccessibilitySurfaceReading, IosDirectedTyping, IosDirectedTypingDevice,
-    IosDirectedTypingTiming, IosSimulatorFieldIdentity, IosSimulatorInputPlan,
+    IosDirectedTypingTiming, IosPointOccupants, IosSimulatorFieldIdentity, IosSimulatorInputPlan,
 };
 use trail_ios_shared::{IosAccessibilityCandidate, IosAccessibilityElementTargeting, IosFieldEditor, IosFocusMiss};
 use trail_ios_toolchain::LOG;
 use trail_logging::LogValue;
 use trail_runtime::{
-    ElementCoverage, ElementTarget, GroundedElement, InputResolution, InputResolutionMethod, NormalizedPoint,
-    PerceptionRole, PerformedTouch, PerformedTouchLog, PhysicalInputAction, PlatformActionResult,
+    ElementCoverage, ElementSignature, ElementTarget, GroundedElement, InputResolution, InputResolutionMethod,
+    NormalizedPoint, PerceptionRole, PerformedTouch, PerformedTouchLog, PhysicalInputAction, PlatformActionResult,
     PlatformElementInputAction, ScreenGeometry, ScreenReaderTouch, TapHitTest, TapHitVerdict,
 };
 
-use super::{IosSimulatorSessionConnection, now};
+use super::{IosSimulatorSessionConnection, locked, now};
+
+/// Between two looks at a screen over the app that may be leaving.
+const COVER_READ_INTERVAL: Duration = Duration::from_millis(50);
 
 /// A launch overlay can leave a button in the tree while no element receives the hit at its
 /// activation point. Drawn content may legitimately have no hit target.
@@ -28,6 +31,29 @@ pub(super) fn missing_hit_coverage(grounding: &GroundedElement) -> ElementCovera
     } else {
         ElementCoverage::Clear
     }
+}
+
+/// The screen drawn over the app that a touch on the element would land on. Accessibility does not
+/// see such a screen and answers the element under it, or nothing. UIKit answers a plain view as an
+/// `AXGroup`, whatever its name; a view that is an accessibility element has another role.
+fn screen_over(
+    grounding: &GroundedElement,
+    occupants: &IosPointOccupants,
+    geometry: &ScreenGeometry,
+) -> Option<ElementSignature> {
+    let recipient = occupants
+        .touch_recipient
+        .as_ref()
+        .filter(|recipient| recipient.role.as_deref() == Some("AXGroup"))
+        .and_then(IosAccessibilityElementTargeting::signature)?;
+    let touch = TapHitTest::touch_point(grounding)?;
+    TapHitTest::is_under_screen(grounding, &recipient, touch, &geometry.viewport_in_screen_points).then_some(recipient)
+}
+
+/// Whether the cover may be a view that lets touches through: nothing accessible answers at the
+/// point, and the element is not one that refuses a touch for that alone.
+fn may_let_through(grounding: &GroundedElement, occupants: &IosPointOccupants) -> bool {
+    occupants.element.is_none() && missing_hit_coverage(grounding) == ElementCoverage::Clear
 }
 
 fn name_of(occupant: &IosAccessibilityCandidate) -> &str {
@@ -53,13 +79,14 @@ impl IosSimulatorSessionConnection {
         action: PlatformElementInputAction,
         action_id: &str,
         grounding: &GroundedElement,
+        deadline: Option<u64>,
     ) -> TrailResult<PlatformActionResult> {
         let reader = self.perception_reader()?;
         let resolution_started = now();
         let geometry = self.current_screen_geometry().await?;
         let point = IosAccessibilityElementTargeting::normalized_activation_point(grounding, &geometry)
             .ok_or_else(|| nowhere_to_tap(grounding, &geometry, action_id))?;
-        self.require_uncovered(grounding, point, reader.as_ref(), geometry, action_id).await?;
+        self.require_uncovered(grounding, point, reader.as_ref(), geometry, action_id, deadline).await?;
         let resolution_nanoseconds = now() - resolution_started;
 
         let mut resolution = InputResolution::new(InputResolutionMethod::LiveResolvedPoint);
@@ -182,19 +209,30 @@ impl IosSimulatorSessionConnection {
         reader: &dyn IosAccessibilitySurfaceReading,
         geometry: ScreenGeometry,
         action_id: &str,
+        deadline: Option<u64>,
     ) -> TrailResult<()> {
         let element_id = &grounding.element_id;
-        let occupant = reader.element_at_point(self.udid(), point, geometry).await.map_err(|error| {
-            TrailError::new(
-                TrailErrorCode::CapabilityUnavailable,
-                "The element's activation point could not be hit-tested, so nothing was tapped. Ask again.",
-            )
-            .retryable(true)
-            .detail("actionId", action_id)
-            .detail("reason", "hit_test_failed")
-            .detail("cause", error.code.as_str())
-        })?;
-        let Some(occupant) = occupant else {
+        let occupants = loop {
+            let occupants = reader.occupants_at_point(self.udid(), point, geometry).await.map_err(|error| {
+                TrailError::new(
+                    TrailErrorCode::CapabilityUnavailable,
+                    "The element's activation point could not be hit-tested, so nothing was tapped. Ask again.",
+                )
+                .retryable(true)
+                .detail("actionId", action_id)
+                .detail("reason", "hit_test_failed")
+                .detail("cause", error.code.as_str())
+            })?;
+            if !self.is_held_by_cover(grounding, &occupants, &geometry, deadline) {
+                break occupants;
+            }
+            if !may_let_through(grounding, &occupants) {
+                return Err(TapHitTest::under_screen_error(element_id, Some(action_id)));
+            }
+            // It leaves, or it grows old and no longer holds the touch.
+            tokio::time::sleep(COVER_READ_INTERVAL).await;
+        };
+        let Some(occupant) = occupants.element else {
             if missing_hit_coverage(grounding) == ElementCoverage::Unconfirmed {
                 return Err(TapHitTest::not_hittable_error(
                     "hit_test_empty",
@@ -241,6 +279,23 @@ impl IosSimulatorSessionConnection {
         }
     }
 
+    /// Whether a screen over the app keeps the touch from the element now. One that may let touches
+    /// through holds it only for a while ([`trail_runtime::ScreenCoverAge`]).
+    fn is_held_by_cover(
+        &self,
+        grounding: &GroundedElement,
+        occupants: &IosPointOccupants,
+        geometry: &ScreenGeometry,
+        deadline: Option<u64>,
+    ) -> bool {
+        let mut age = locked(&self.cover_age);
+        let Some(cover) = screen_over(grounding, occupants, geometry) else {
+            age.clear();
+            return false;
+        };
+        age.holds(&cover, now(), deadline) || !may_let_through(grounding, occupants)
+    }
+
     /// The element wait reads the element on Perception, which on iOS is the host accessibility
     /// tree the tap acts on. The tree has no `isHittable`, so "is it covered" asks the same host
     /// hit-test the tap asks before dispatching.
@@ -251,7 +306,12 @@ impl IosSimulatorSessionConnection {
         let Some(point) = IosAccessibilityElementTargeting::normalized_activation_point(grounding, &geometry) else {
             return Ok(None);
         };
-        let Some(occupant) = reader.element_at_point(self.udid(), point, geometry).await? else {
+        let occupants = reader.occupants_at_point(self.udid(), point, geometry).await?;
+        // One that may let touches through does not end a wait: the tap holds for it, within its step.
+        if self.is_held_by_cover(grounding, &occupants, &geometry, None) && !may_let_through(grounding, &occupants) {
+            return Ok(Some(ElementCoverage::UnderScreen));
+        }
+        let Some(occupant) = occupants.element else {
             return Ok(Some(missing_hit_coverage(grounding)));
         };
         let signature = IosAccessibilityElementTargeting::signature(&occupant);
@@ -363,4 +423,92 @@ fn nowhere_to_tap(grounding: &GroundedElement, geometry: &ScreenGeometry, action
         Some(action_id),
         Vec::new(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use trail_runtime::{ScreenPoint, ScreenRect};
+
+    use super::*;
+
+    #[test]
+    fn only_a_plain_view_as_large_as_the_screen_is_a_screen_over_the_element() {
+        let viewport = ScreenRect::new(0.0, 0.0, 402.0, 874.0).unwrap();
+        let geometry = ScreenGeometry::new(viewport, None, 3.0, None, None, None).unwrap();
+        let grounding = GroundedElement {
+            element_id: "target".to_owned(),
+            signature: ElementSignature {
+                role: PerceptionRole::Button,
+                platform_role: "AXButton".to_owned(),
+                accessibility_identifier: Some("target".to_owned()),
+                label: Some("Target".to_owned()),
+                value: None,
+                frame_in_screen_points: ScreenRect::new(101.0, 412.0, 200.0, 50.0).unwrap(),
+            },
+            activation_point_in_screen_points: Some(ScreenPoint::new(201.0, 437.0).unwrap()),
+            enabled: true,
+            focused: None,
+            placeholder: None,
+            descendants: Vec::new(),
+            ancestors: Vec::new(),
+            keyboard_shown: None,
+            accessibility_hint: None,
+        };
+        let under = |role: &str, label: Option<&str>| {
+            let touch_recipient = Some(IosAccessibilityCandidate {
+                role: Some(role.to_owned()),
+                label: label.map(str::to_owned),
+                frame_in_screen_points: Some(viewport),
+                ..IosAccessibilityCandidate::default()
+            });
+            screen_over(&grounding, &IosPointOccupants { element: None, touch_recipient }, &geometry).is_some()
+        };
+        // The launch screen and the transition panel, as iOS 27.3 answers them.
+        assert!(under("AXGroup", None));
+        // The transition panel of React Native with a label and an id.
+        assert!(under("AXGroup", Some("Leg 1, From A to B")));
+        // A free button over a full-screen map, photo and accessible view, named or not.
+        assert!(!under("AXImage", None));
+        assert!(!under("AXImage", Some("Photo")));
+        assert!(!under("AXGenericElement", Some("Background")));
+        assert!(!under("AXGenericElement", None));
+        assert_eq!(screen_over(&grounding, &IosPointOccupants::default(), &geometry), None);
+        // A free button over, or inside, a full-screen view with a name: iOS answers its text.
+        let text = IosAccessibilityCandidate {
+            role: Some("AXStaticText".to_owned()),
+            label: Some("Target".to_owned()),
+            frame_in_screen_points: Some(ScreenRect::new(156.7, 428.3, 88.7, 17.0).unwrap()),
+            ..IosAccessibilityCandidate::default()
+        };
+        let occupants = IosPointOccupants { element: None, touch_recipient: Some(text) };
+        assert_eq!(screen_over(&grounding, &occupants, &geometry), None);
+    }
+
+    #[test]
+    fn only_a_cover_over_a_point_where_nothing_answers_may_let_the_touch_through() {
+        let target = |role| GroundedElement {
+            element_id: "target".to_owned(),
+            signature: ElementSignature {
+                role,
+                platform_role: "AXGenericElement".to_owned(),
+                accessibility_identifier: None,
+                label: Some("Target".to_owned()),
+                value: None,
+                frame_in_screen_points: ScreenRect::new(101.0, 412.0, 200.0, 50.0).unwrap(),
+            },
+            activation_point_in_screen_points: None,
+            enabled: true,
+            focused: None,
+            placeholder: None,
+            descendants: Vec::new(),
+            ancestors: Vec::new(),
+            keyboard_shown: None,
+            accessibility_hint: None,
+        };
+        let nothing = IosPointOccupants::default();
+        let element = IosPointOccupants { element: Some(IosAccessibilityCandidate::default()), touch_recipient: None };
+        assert!(may_let_through(&target(PerceptionRole::Other), &nothing));
+        assert!(!may_let_through(&target(PerceptionRole::Button), &nothing));
+        assert!(!may_let_through(&target(PerceptionRole::Other), &element));
+    }
 }

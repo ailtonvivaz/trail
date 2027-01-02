@@ -50,6 +50,7 @@ impl TolerantElementRegrounding {
                 action: PlatformInputAction::Element(action),
                 grounding: None,
                 scrolls_past_screen_reader: false,
+                deadline: request.deadline,
             }
         }))
     }

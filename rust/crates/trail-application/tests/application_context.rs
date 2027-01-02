@@ -315,6 +315,168 @@ async fn a_relaunch_no_read_confirmed_is_read_within_an_interval_however_rare_th
     f.context.stop().await;
 }
 
+/// A context of a platform whose observation tells all a read does.
+async fn observing(initial: ApplicationContextObservation) -> Fixture {
+    let f = quiet(initial);
+    f.connection.script.lock().unwrap().heartbeat = Some(ApplicationContextHeartbeat::RarerWhenQuiet);
+    f.context.start().await.unwrap();
+    f
+}
+
+/// `app.first` running in front, and its process gone. An observation is from the time of its number.
+fn in_front(sequence: u64) -> ApplicationContextObservation {
+    running(ApplicationSurface::Application("app.first".to_owned()), sequence, &["app.first"])
+}
+
+fn ended(sequence: u64) -> ApplicationContextObservation {
+    running(ApplicationSurface::Home, sequence, &[])
+}
+
+const RELAUNCH_TIMEOUT: u64 = 10_000_000_000;
+
+/// A relaunch asked for now, its process ended at once.
+fn request_relaunch(f: &Fixture) {
+    assert!(f.context.expect_relaunch("app.first"));
+    f.context.relaunch_terminated();
+}
+
+fn await_relaunch(f: &Fixture) -> tokio::task::JoinHandle<TrailResult<bool>> {
+    let context = f.context.clone();
+    tokio::spawn(async move { context.await_foreground_after_relaunch("app.first", RELAUNCH_TIMEOUT).await })
+}
+
+#[tokio::test]
+async fn a_relaunch_observed_ending_the_process_and_coming_back_is_confirmed_without_a_read() {
+    // The observation may tell it before the launch even returned, or only after.
+    for before_the_wait in [true, false] {
+        let f = observing(in_front(1)).await;
+        request_relaunch(&f);
+        let notices = || {
+            f.connection.emit(ended(2));
+            f.connection.emit(in_front(3));
+        };
+        if before_the_wait {
+            notices();
+            wait_for_observation(&f.context, "app.first", 3).await;
+        }
+        let wait = await_relaunch(&f);
+        if !before_the_wait {
+            f.clock.wait_for_sleep_until(1_000_000_000).await;
+            notices();
+        }
+        assert!(wait.await.unwrap().unwrap());
+        assert_eq!(f.connection.pull_count(), 1, "before the wait: {before_the_wait}");
+        f.context.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_relaunch_the_observation_does_not_show_is_read_after_a_second() {
+    let f = observing(in_front(1)).await;
+    f.connection.enqueue_pull(in_front(4));
+    request_relaunch(&f);
+    // The process about to end went behind Home and came back: it is still the same one.
+    f.connection.emit(running(ApplicationSurface::Home, 2, &["app.first"]));
+    f.connection.emit(in_front(3));
+    wait_for_observation(&f.context, "app.first", 3).await;
+
+    let wait = await_relaunch(&f);
+    f.clock.wait_for_sleep_until(1_000_000_000).await;
+    assert_eq!(f.connection.pull_count(), 1);
+    f.clock.advance_to_sleep_until(1_000_000_000).await;
+    assert!(wait.await.unwrap().unwrap());
+    assert_eq!(f.connection.pull_count(), 2);
+    f.context.stop().await;
+}
+
+#[tokio::test]
+async fn a_relaunch_is_not_confirmed_by_late_notices_of_the_one_before() {
+    let f = observing(in_front(1)).await;
+    f.clock.advance_to(100);
+    request_relaunch(&f);
+    // The previous end and opening, from before this request.
+    f.connection.emit(ended(50));
+    f.connection.emit(in_front(60));
+    wait_for_observation(&f.context, "app.first", 60).await;
+    let wait = await_relaunch(&f);
+    f.clock.wait_for_sleep_until(1_000_000_100).await;
+
+    f.connection.emit(ended(110));
+    f.connection.emit(in_front(120));
+    assert!(wait.await.unwrap().unwrap());
+    assert_eq!(f.context.snapshot().sequence, Some(120));
+    assert_eq!(f.connection.pull_count(), 1);
+    f.context.stop().await;
+}
+
+#[tokio::test]
+async fn a_relaunch_is_not_confirmed_by_an_app_that_crashed_and_came_back_before_it_was_ended() {
+    let f = observing(in_front(1)).await;
+    assert!(f.context.expect_relaunch("app.first"));
+    f.clock.advance_to(30);
+    f.context.relaunch_terminated();
+    // All late: the crash, the app back by itself, and the end this relaunch asked for.
+    f.connection.emit(ended(10));
+    f.connection.emit(in_front(20));
+    wait_for_observation(&f.context, "app.first", 20).await;
+    let wait = await_relaunch(&f);
+    f.clock.wait_for_sleep_until(1_000_000_030).await;
+
+    f.connection.emit(ended(25));
+    f.connection.emit(in_front(40));
+    assert!(wait.await.unwrap().unwrap());
+    assert_eq!(f.context.snapshot().sequence, Some(40));
+    assert_eq!(f.connection.pull_count(), 1);
+    f.context.stop().await;
+}
+
+#[tokio::test]
+async fn a_relaunch_is_read_at_once_when_the_observation_would_not_tell_it() {
+    enum Case {
+        Lost,
+        TellsLess,
+        NotRunning,
+        Behind,
+    }
+    for (name, case) in [
+        ("lost", Case::Lost),
+        ("tells less", Case::TellsLess),
+        ("not running", Case::NotRunning),
+        ("behind another app", Case::Behind),
+    ] {
+        let f = match case {
+            Case::Lost => observing(in_front(1)).await,
+            Case::NotRunning => observing(ended(1)).await,
+            Case::Behind => {
+                let other = ApplicationSurface::Application("app.second".to_owned());
+                observing(running(other, 1, &["app.first", "app.second"])).await
+            }
+            Case::TellsLess => {
+                let f = quiet(in_front(1));
+                f.context.start().await.unwrap();
+                f
+            }
+        };
+        f.connection.enqueue_pull(in_front(3));
+        assert_eq!(f.context.expect_relaunch("app.first"), matches!(case, Case::Lost), "{name}");
+        match case {
+            Case::Lost => {
+                f.connection.events.send(Err(link_lost()));
+                until(|| f.context.snapshot().health == ApplicationContextHealth::PullOnly).await;
+            }
+            // The first opening, asked for right before, arrives now: the process to replace.
+            Case::NotRunning => {
+                f.connection.emit(in_front(2));
+                wait_for_observation(&f.context, "app.first", 2).await;
+            }
+            Case::TellsLess | Case::Behind => {}
+        }
+        assert!(f.context.await_foreground_after_relaunch("app.first", RELAUNCH_TIMEOUT).await.unwrap());
+        assert_eq!(f.connection.pull_count(), 2, "{name}");
+        f.context.stop().await;
+    }
+}
+
 #[tokio::test]
 async fn element_input_grounds_on_the_package_drawing_a_system_surface() {
     let owner = "com.example.permissions";

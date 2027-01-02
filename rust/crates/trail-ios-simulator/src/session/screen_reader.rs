@@ -119,6 +119,7 @@ impl IosScreenReaderConnection for IosSimulatorSessionConnection {
             action: PlatformInputAction::Physical(PhysicalInputAction::Tap { point }),
             grounding: None,
             scrolls_past_screen_reader: false,
+            deadline: None,
         };
         self.perform_input_request(request).await.map(|_| ())
     }

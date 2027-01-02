@@ -21,6 +21,15 @@ pub struct IosSimulatorAccessibilityTreeReport {
     pub truncation_reason: Option<String>,
 }
 
+/// What a point holds for an element about to be tapped there.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PerceptionHit {
+    /// The element accessibility has at the point, looking through what is not one.
+    pub element: Option<AccessibilityNode>,
+    /// What the app's own touch routing finds there; `None` when the guest did not say.
+    pub touch_recipient: Option<AccessibilityNode>,
+}
+
 #[async_trait]
 pub trait IosSimulatorAccessibilityInspecting: Send + Sync {
     async fn capture_tree(&self, device_udid: &str, geometry: ScreenGeometry) -> TrailResult<Vec<AccessibilityNode>>;
@@ -83,13 +92,15 @@ pub trait IosSimulatorAccessibilityInspecting: Send + Sync {
 
     /// The element at a point as the Perception's tree has it
     /// ([`Self::capture_perception_tree_report`]): what an element grounded in that tree is
-    /// checked against before a tap. For an inspector with one tree: that one.
+    /// checked against before a tap, with what takes a touch there. For an inspector with one tree:
+    /// that one, and no word about the touch.
     async fn perception_hit_test(
         &self,
         device_udid: &str,
         point_in_screen_points: ScreenPoint,
         geometry: ScreenGeometry,
-    ) -> TrailResult<Option<AccessibilityNode>> {
-        self.hit_test(device_udid, point_in_screen_points, geometry).await
+    ) -> TrailResult<PerceptionHit> {
+        let element = self.hit_test(device_udid, point_in_screen_points, geometry).await?;
+        Ok(PerceptionHit { element, touch_recipient: None })
     }
 }

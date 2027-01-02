@@ -79,6 +79,7 @@ impl ScreenReaderTouch {
                     }),
                     grounding: request.grounding.clone(),
                     scrolls_past_screen_reader: false,
+                    deadline: request.deadline,
                 })
             }
             PlatformElementInputAction::Tap { .. }

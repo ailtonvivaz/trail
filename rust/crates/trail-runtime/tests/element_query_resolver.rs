@@ -304,6 +304,48 @@ fn a_later_element_that_acts_and_holds_the_activation_point_covers_the_target() 
 }
 
 #[test]
+fn a_screen_drawn_over_the_app_is_told_by_its_size_from_what_lets_the_touch_through() {
+    let s = snapshot(&[
+        n(Other, (0.0, 0.0, 400.0, 800.0)).id("home.screen"),
+        n(Tab, (193.0, 740.0, 100.0, 54.0)).parent(1).id("tab.fixtures").label("Fixtures"),
+        n(Other, (0.0, 0.0, 400.0, 800.0)).id("canvas"),
+    ]);
+    let viewport = rect(0.0, 0.0, 400.0, 800.0);
+    let tab = resolved(&by_id("tab.fixtures"), &s).grounding;
+    let under = |target: &GroundedElement, recipient: &ElementSignature| {
+        TapHitTest::is_under_screen(target, recipient, TapHitTest::touch_point(target).unwrap(), &viewport)
+    };
+    let unnamed = |frame| signature(Other, "AXGroup", None, None, frame);
+
+    // A launch screen, and a panel of the size of the screen on its way out.
+    assert!(under(&tab, &unnamed(viewport)));
+    assert!(under(&tab, &unnamed(rect(0.0, 300.0, 400.0, 800.0))));
+    // A transition panel of React Native with a label and an id, still not an accessibility element.
+    assert!(under(&tab, &signature(Other, "AXGroup", Some("panel"), Some("Leg 1, From A to B"), viewport)));
+    // The panel once it passed the element; a sheet; the content of a long list, at its top and scrolled.
+    assert!(!under(&tab, &unnamed(rect(0.0, -300.0, 400.0, 800.0))));
+    assert!(!under(&tab, &unnamed(rect(8.0, 415.0, 384.0, 385.0))));
+    assert!(!under(&tab, &unnamed(rect(0.0, 116.0, 400.0, 2_583.0))));
+    assert!(!under(&tab, &unnamed(rect(0.0, -500.0, 400.0, 2_583.0))));
+    // The element itself, the text it draws, and the screen it is in, known by its name.
+    assert!(!under(&tab, &ElementSignature::from(&s.elements[2])));
+    assert!(!under(&tab, &signature(Text, "AXStaticText", None, Some("Fixtures"), rect(210.0, 760.0, 60.0, 16.0))));
+    assert!(!under(&tab, &ElementSignature::from(&s.elements[1])));
+    // What the routing of iOS 27.3 answers for a free button drawn by SwiftUI over a full-screen map,
+    // and photo, and the application, which holds every element.
+    for (role, platform_role, identifier, label) in [
+        (PerceptionRole::Image, "AXImage", None, None),
+        (PerceptionRole::Image, "AXImage", Some("photo"), Some("Photo")),
+        (PerceptionRole::Application, "AXApplication", None, None),
+    ] {
+        assert!(!under(&tab, &signature(role, platform_role, identifier, label, viewport)), "{platform_role}");
+    }
+    // A target as large as the screen cannot be told from a cover.
+    let canvas = resolved(&by_id("canvas"), &s).grounding;
+    assert!(!under(&canvas, &unnamed(viewport)));
+}
+
+#[test]
 fn ancestors_and_descendants_never_cover_the_seat() {
     // A large grid: the row is a slider, the cell a child group, its drawing a subtree laid over
     // the seat. Siblings share the slider.
@@ -640,4 +682,37 @@ fn a_target_behind_a_system_dialog_is_a_system_overlay_not_a_miss() {
     assert_eq!(error.detail_value("systemOwner"), Some("com.apple.springboard"));
     let error = refused(&by_id("permissions.refresh"), &snapshot(&allow));
     assert_eq!(error.code, TrailErrorCode::TargetNotFound);
+}
+
+#[test]
+fn a_cover_that_stays_holds_no_touch_after_a_while() {
+    let cover = |width| ElementSignature {
+        role: PerceptionRole::Other,
+        platform_role: "AXGroup".to_owned(),
+        accessibility_identifier: None,
+        label: None,
+        value: None,
+        frame_in_screen_points: ScreenRect::new(0.0, 0.0, width, 800.0).unwrap(),
+    };
+    let ceiling = ScreenCoverAge::CEILING_NANOSECONDS;
+    let reserve = ScreenCoverAge::RESERVE_NANOSECONDS;
+    let mut age = ScreenCoverAge::default();
+    assert!(age.holds(&cover(400.0), 100, None));
+    assert!(age.holds(&cover(400.0), 99 + ceiling, None));
+    assert!(!age.holds(&cover(400.0), 100 + ceiling, None));
+    // The next touch does not wait for the same cover again.
+    assert!(!age.holds(&cover(400.0), 100 + 10 * ceiling, None));
+    // Another cover, and the same one after it left or the app started again, is new.
+    assert!(age.holds(&cover(401.0), 100 + 10 * ceiling, None));
+    assert!(age.holds(&cover(400.0), 100 + 11 * ceiling, None));
+    assert!(!age.holds(&cover(400.0), 100 + 12 * ceiling, None));
+    age.clear();
+    assert!(age.holds(&cover(400.0), 100 + 12 * ceiling, None));
+
+    // It leaves the step the time to tap and settle, and never starts holding in a shorter one.
+    age.clear();
+    assert!(age.holds(&cover(400.0), 100, Some(101 + reserve)));
+    assert!(!age.holds(&cover(400.0), 101, Some(101 + reserve)));
+    age.clear();
+    assert!(!age.holds(&cover(400.0), 100, Some(100 + reserve)));
 }
