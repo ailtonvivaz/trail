@@ -72,6 +72,9 @@ pub(crate) fn failure_phrase(platform: DevicePlatform, failure: TrailPlatformSet
         TrailPlatformSetupFailureClass::Disk => "Not enough space to install.",
         TrailPlatformSetupFailureClass::Tool => "The installer reported an error.",
         TrailPlatformSetupFailureClass::Integrity => "The download didn't match its checksum or signature.",
+        TrailPlatformSetupFailureClass::InUse => {
+            "App instances are open. Discard them with `trail instance discard`, then try again."
+        }
         TrailPlatformSetupFailureClass::Unknown => "Something went wrong.",
     }
 }

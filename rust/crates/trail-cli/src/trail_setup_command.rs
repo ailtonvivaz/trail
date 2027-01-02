@@ -328,10 +328,10 @@ fn setup_failure(
             TrailClientError::new(TrailClientErrorCode::Cancelled, message)
         }
         Some(TrailPlatformSetupOutcome::Failed { class }) => {
-            let code = if class == TrailPlatformSetupFailureClass::Timeout {
-                TrailClientErrorCode::Timeout
-            } else {
-                TrailClientErrorCode::Internal
+            let code = match class {
+                TrailPlatformSetupFailureClass::Timeout => TrailClientErrorCode::Timeout,
+                TrailPlatformSetupFailureClass::InUse => TrailClientErrorCode::ClaimConflict,
+                _ => TrailClientErrorCode::Internal,
             };
             TrailClientError::new(code, message).retryable(true)
         }

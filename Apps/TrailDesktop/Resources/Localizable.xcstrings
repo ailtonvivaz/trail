@@ -24629,7 +24629,53 @@
         }
       }
     },
+    "instance_engine.failed.in_use" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the open app instances and try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarte as instâncias de apps abertas e tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请放弃已打开的 App 实例，然后重试。"
+          }
+        }
+      }
+    },
     "instance_engine.failed.remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t remove it. Try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível remover. Tente novamente."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法移除。请重试。"
+          }
+        }
+      }
+    },
+    "instance_engine.failed.remove.in_use" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

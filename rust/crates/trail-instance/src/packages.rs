@@ -160,7 +160,7 @@ impl EnginePackage {
 
     fn unused(&self, action: &str) -> Result<OwnedRwLockWriteGuard<()>, Failure> {
         self.usage.clone().try_write_owned().map_err(|_| {
-            failure(Class::Tool, format!("Close the app instances that use {} before {action}.", self.release.name))
+            failure(Class::InUse, format!("Close the app instances that use {} before {action}.", self.release.name))
         })
     }
 
@@ -519,7 +519,14 @@ mod tests {
         assert!(engine.0.install(&[], Arc::new(|_| panic!("unexpected progress"))).await.is_err());
         copy(&engine, "1.0", "engine");
         let lease = engine.0.lease().await;
-        assert!(engine.0.remove().await.is_err());
+        let licenses = [RELEASE.license_id.to_owned()];
+        for refused in
+            [engine.0.remove().await, engine.0.install(&licenses, Arc::new(|_| panic!("unexpected progress"))).await]
+        {
+            let Err(Failure::Step(error)) = refused else { panic!("expected a refusal") };
+            assert_eq!(error.failure_class(), Class::InUse);
+        }
+        assert_eq!(engine.0.copies().len(), 1);
         drop(lease);
         engine.0.remove().await.unwrap();
         assert!(engine.0.copies().is_empty());

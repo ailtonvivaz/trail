@@ -134,6 +134,20 @@ async fn session(client: &Arc<Client>) -> Session {
 }
 
 #[tokio::test]
+async fn a_component_in_use_says_to_discard_its_app_instances() {
+    let mut snapshot = snapshot(true, json!([]));
+    let job = &mut snapshot["platforms"][0]["job"];
+    job["steps"] = json!(["remove"]);
+    job["component"] = json!("app-instance");
+    job["outcome"] = json!({ "failed": { "_0": "in_use" } });
+    let client = client_with(snapshot);
+    let result = session(&client).await.call(GET, json!({ "operation": "status" })).await;
+    assert_eq!(result.output()["platforms"][0]["job"]["outcome"]["failed"]["_0"], "in_use");
+    let text = result.text();
+    assert!(text.contains("discard_instance"), "{text}");
+}
+
+#[tokio::test]
 async fn status_answers_inside_the_schema() {
     let client = client();
     let result = session(&client).await.call(GET, json!({ "operation": "status" })).await;

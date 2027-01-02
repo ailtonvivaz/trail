@@ -632,24 +632,48 @@ async fn app_instance_install_passes_only_the_named_component_and_its_license() 
     assert_eq!(backend.starts(), ["android - - terms - app-instance"]);
 }
 
+fn removal_events(job: Value) -> SetupBackend {
+    let response = serde_json::from_value(json!({
+        "platforms": [{"platform":"android", "status":"needs_action", "plan":[], "job":job}],
+        "disk": {"freeBytes": 120_000_000_000_i64, "volume":"Macintosh HD"},
+        "metadata": {"protocolVersion": TrailProtocolVersion::CURRENT, "correlationId":"component-removal"}
+    }))
+    .unwrap();
+    SetupBackend::observing(vec![response])
+}
+
 #[tokio::test]
 async fn removing_a_component_follows_its_own_job_and_preserves_confirmation() {
     let mut finished = wire_job("installing");
     finished["platform"] = json!("android");
     finished["steps"] = json!(["remove"]);
     finished["outcome"] = json!("succeeded");
-    let response = serde_json::from_value(json!({
-        "platforms": [{"platform":"android", "status":"needs_action", "plan":[], "job":finished}],
-        "disk": {"freeBytes": 120_000_000_000_i64, "volume":"Macintosh HD"},
-        "metadata": {"protocolVersion": TrailProtocolVersion::CURRENT, "correlationId":"component-removal"}
-    }))
-    .unwrap();
-    let backend = SetupBackend::observing(vec![response]);
+    let backend = removal_events(finished);
     let args = ["setup", "remove", "android", "--component", "app-instance", "--confirm"];
     assert_eq!(run(&backend, &args).await, 0, "{}", backend.harness.errors());
     assert_eq!(*locked(&backend.removals), [(DevicePlatform::Android, "app-instance".to_owned(), true)]);
     assert_eq!(backend.harness.output().trim(), "Removed Android app-instance.");
     assert!(backend.starts().is_empty());
+}
+
+#[tokio::test]
+async fn removing_a_component_in_use_says_to_discard_the_open_app_instances() {
+    let mut refused = wire_job("installing");
+    refused["platform"] = json!("android");
+    refused["steps"] = json!(["remove"]);
+    refused["component"] = json!("app-instance");
+    refused["outcome"] = json!("failed");
+    refused["failureClass"] = json!("in_use");
+    let backend = removal_events(refused);
+    let args = ["setup", "remove", "android", "--component", "app-instance", "--confirm"];
+    assert_eq!(run(&backend, &args).await, 1);
+    let errors = backend.harness.errors();
+    assert!(
+        errors.contains(
+            "[claim_conflict]: App instances are open. Discard them with `trail instance discard`, then try again."
+        ),
+        "{errors}"
+    );
 }
 
 #[tokio::test]

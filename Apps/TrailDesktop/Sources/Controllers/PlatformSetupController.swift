@@ -118,9 +118,12 @@ final class PlatformSetupController {
                 engineJobs[platform] = nil
                 continue
             }
-            if case .failed? = job.outcome, job.steps == [.remove],
+            if case let .failed(failure)? = job.outcome, job.steps == [.remove],
                let running = engineJobs[platform], running.id == job.id, running.outcome == nil {
-                showEngineNotice("instance_engine.failed.remove", for: platform)
+                showEngineNotice(
+                    failure == .inUse ? "instance_engine.failed.remove.in_use" : "instance_engine.failed.remove",
+                    for: platform
+                )
             }
             engineJobs[platform] = job
             snapshot.platforms[index].job = nil

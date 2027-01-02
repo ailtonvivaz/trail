@@ -85,19 +85,23 @@ struct InstanceEngineTests {
         #expect(!controller.hasStartedEngine)
     }
 
-    @Test("A removal that fails while the app watches says so; one found at launch does not")
-    func failedRemoval() {
+    @Test("A removal that fails while the app watches says so, and what to do when copies are open", arguments: [
+        (TrailPlatformSetupFailureClass.inUse, LocalizedStringResource("instance_engine.failed.remove.in_use")),
+        (.disk, "instance_engine.failed.remove"),
+    ])
+    func failedRemoval(failure: TrailPlatformSetupFailureClass, notice: LocalizedStringResource) {
         let controller = PlatformSetupController()
         let disk = TrailPlatformSetupDisk(freeBytes: 1, volume: "/")
         let installed = Self.fact(installed: true, version: "2.0", managed: true)
         let failed = TrailPlatformSetupSnapshot(
-            platforms: [Self.entry([installed], job: Self.job([.remove], outcome: .failed(.tool)))], disk: disk
+            platforms: [Self.entry([installed], job: Self.job([.remove], outcome: .failed(failure)))], disk: disk
         )
+        // One found at launch is old news.
         controller.apply(failed)
         #expect(controller.engineNotices.isEmpty)
         controller.apply(.init(platforms: [Self.entry([installed], job: Self.job([.remove]))], disk: disk))
         controller.apply(failed)
-        #expect(controller.engineNotices[.android] != nil)
+        #expect(controller.engineNotices[.android]?.key == notice.key)
     }
 
     @Test("With only an engine the last page shows its platform: preparing while it downloads, then ready")

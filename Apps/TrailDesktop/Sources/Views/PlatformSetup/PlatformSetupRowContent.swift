@@ -287,6 +287,7 @@ private struct Builder {
         case (.timeout, false): "platform_setup.failed.timeout.android"
         case (.disk, _): "platform_setup.failed.disk"
         case (.integrity, _): "platform_setup.failed.integrity"
+        case (.inUse, _): "instance_engine.failed.in_use"
         case (.tool, _), (.unknown, _): "platform_setup.failed.unknown"
         }
         var content = PlatformSetupRowContent(

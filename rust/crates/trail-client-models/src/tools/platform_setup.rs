@@ -63,6 +63,8 @@ crate::wire_enum! {
         Disk => "disk",
         Tool => "tool",
         Integrity => "integrity",
+        // Open app instances use the component.
+        InUse => "in_use",
         Unknown => "unknown",
     }
 }

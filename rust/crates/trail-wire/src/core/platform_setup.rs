@@ -82,7 +82,7 @@ same_variants!(fn setup_phase(PlatformSetupPhase) -> api::PlatformSetupPhase {
 });
 
 same_variants!(fn failure_class(PlatformSetupFailureClass) -> api::PlatformSetupFailureClass {
-    Network, Server, Timeout, Disk, Tool, Integrity, Unknown,
+    Network, Server, Timeout, Disk, Tool, Integrity, InUse, Unknown,
 });
 
 pub fn platform_setup_entry(source: &PlatformSetupEntry) -> api::PlatformSetupEntry {

@@ -14,9 +14,9 @@ use trail_api as api;
 use trail_base::THIS_HOST;
 use trail_client::{TrailCallConfirmation, TrailClientError, TrailClientErrorCode};
 use trail_client_models::{
-    DevicePlatform, TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupJob,
-    TrailPlatformSetupLicenseText, TrailPlatformSetupSnapshot, TrailPlatformSetupStart, TrailPlatformSetupStatus,
-    TrailPlatformSetupSystem,
+    DevicePlatform, TrailPlatformSetupDisk, TrailPlatformSetupEntry, TrailPlatformSetupFailureClass,
+    TrailPlatformSetupJob, TrailPlatformSetupLicenseText, TrailPlatformSetupOutcome, TrailPlatformSetupSnapshot,
+    TrailPlatformSetupStart, TrailPlatformSetupStatus, TrailPlatformSetupSystem,
 };
 
 pub(crate) fn get_platform_setup() -> Tool {
@@ -101,7 +101,7 @@ fn job_schema() -> Value {
             ("id", schema::string()),
             (
                 "outcome",
-                json!({"oneOf": [schema::object(&[("succeeded", schema::object(&[], &[]))], &["succeeded"]),schema::object(&[("cancelled", schema::object(&[], &[]))], &["cancelled"]),schema::object(&[("interrupted", schema::object(&[], &[]))], &["interrupted"]),schema::object(&[("failed", schema::object(&[("_0", schema::enumeration(&["network","server","timeout","disk","tool","integrity","unknown"]))], &["_0"]))], &["failed"])]}),
+                json!({"oneOf": [schema::object(&[("succeeded", schema::object(&[], &[]))], &["succeeded"]),schema::object(&[("cancelled", schema::object(&[], &[]))], &["cancelled"]),schema::object(&[("interrupted", schema::object(&[], &[]))], &["interrupted"]),schema::object(&[("failed", schema::object(&[("_0", schema::enumeration(&["network","server","timeout","disk","tool","integrity","in_use","unknown"]))], &["_0"]))], &["failed"])]}),
             ),
             (
                 "phase",
@@ -355,7 +355,19 @@ impl Answer {
                 format!("{} {}", entry.platform.as_str(), running.unwrap_or_else(|| state(entry)))
             })
             .collect();
-        if platforms.is_empty() { "No platforms.".to_owned() } else { platforms.join("; ") + "." }
+        if platforms.is_empty() {
+            return "No platforms.".to_owned();
+        }
+        let in_use = self.platforms.iter().flatten().any(|entry| {
+            let outcome = entry.job.as_ref().and_then(|job| job.outcome);
+            outcome == Some(TrailPlatformSetupOutcome::Failed { class: TrailPlatformSetupFailureClass::InUse })
+        });
+        let next = if in_use {
+            " The component was not changed because app instances are open. Discard them (list_instances, discard_instance), then try again."
+        } else {
+            ""
+        };
+        platforms.join("; ") + "." + next
     }
 }
 

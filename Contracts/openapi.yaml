@@ -5089,8 +5089,11 @@ components:
       type: string
       enum: [preparing, downloading, waiting_network, stalled, installing, creating, cancelling]
     PlatformSetupFailureClass:
+      description: >-
+        Why a job failed. `in_use`: open app instances use the component. Discard them before removing
+        or replacing it.
       type: string
-      enum: [network, server, timeout, disk, tool, integrity, unknown]
+      enum: [network, server, timeout, disk, tool, integrity, in_use, unknown]
     PlatformSetupOutcome:
       description: How a job ended; `failed` comes with `failureClass`.
       type: string

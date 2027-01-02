@@ -68,6 +68,7 @@ struct InstanceEngineContent {
         case .timeout: "instance_engine.failed.timeout"
         case .disk: "platform_setup.failed.disk"
         case .integrity: "platform_setup.failed.integrity"
+        case .inUse: "instance_engine.failed.in_use"
         case .tool, .unknown: "platform_setup.failed.unknown"
         }
     }

@@ -52,6 +52,8 @@ public enum TrailPlatformSetupFailureClass: String, Codable, Hashable, Sendable,
     case disk
     case tool
     case integrity
+    /// Open app instances use the component.
+    case inUse = "in_use"
     case unknown
 }
 

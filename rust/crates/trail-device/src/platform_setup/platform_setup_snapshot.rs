@@ -200,6 +200,8 @@ string_enum! {
         Tool = "tool",
         /// A downloaded file failed its checksum or signature.
         Integrity = "integrity",
+        /// Open app instances use the component.
+        InUse = "in_use",
         Unknown = "unknown",
     }
 }
