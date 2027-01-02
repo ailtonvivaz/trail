@@ -14,6 +14,14 @@ cd "$TRAIL_HOME"
 registry=runtime/registry-v1.json
 case "$1 $2" in
   "daemon start")
+    if [[ "$MODE" == broken ]]; then
+      mkdir -p logs
+      printf 'Daemon starting\ntoken=%s\n' "$TOKEN" > logs/daemon.dev.log
+      echo "error [timeout]: The daemon lifecycle deadline expired." >&2
+      exit 1
+    fi
+    mkdir -p logs
+    printf 'Daemon starting\nDaemon listening\n' > logs/daemon.dev.log
     if [[ -e "$registry" ]]; then
       echo "start during shutdown" >&2
       exit 1
@@ -53,6 +61,8 @@ case "$1 $2" in
 esac
 """
 
+SIXTY_FOUR_HEX = "ab" * 32
+
 # Advance shutdown only when the smoke checks for completion. No wall-clock delay.
 WAIT = """
 set -eu
@@ -76,10 +86,11 @@ class ListenerSmokeTests(unittest.TestCase):
                 executable = tools / name
                 executable.write_text("#!/bin/bash\n" + body)
                 executable.chmod(0o755)
-            env = dict(os.environ, TRAIL_HOME=directory, MODE=mode, PATH=str(tools) + os.pathsep + os.environ["PATH"])
+            env = dict(os.environ, TRAIL_HOME=directory, MODE=mode, TOKEN=SIXTY_FOUR_HEX,
+                       PATH=str(tools) + os.pathsep + os.environ["PATH"])
             result = subprocess.run(["bash", str(SMOKE), str(tools)], env=env, capture_output=True,
                                     text=True, timeout=20)
-            starts = (home / "starts").read_text().splitlines()
+            starts = (home / "starts").read_text().splitlines() if (home / "starts").exists() else []
             waits = (home / "waits").read_text().splitlines() if (home / "waits").exists() else []
             return result, len(starts), len(waits)
 
@@ -99,6 +110,19 @@ class ListenerSmokeTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("remained after authenticated shutdown", result.stderr)
         self.assertEqual(starts, 2)
+
+    def test_a_passing_run_reports_where_the_daemon_spent_its_start(self):
+        result, _, _ = self.run_smoke("delayed")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Daemon listening", result.stdout)
+        self.assertIn("First device list took", result.stderr)
+
+    def test_a_failed_start_prints_the_daemon_log_without_the_token(self):
+        result, _, _ = self.run_smoke("broken")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Daemon starting", result.stderr)
+        self.assertIn("token=<redacted>", result.stderr)
+        self.assertNotIn(SIXTY_FOUR_HEX, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

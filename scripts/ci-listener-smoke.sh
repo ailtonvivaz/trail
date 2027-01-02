@@ -36,6 +36,28 @@ registry_pid() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["pid"])' "$registry"
 }
 
+# A token is 64 hexadecimal digits: nothing that long leaves the runner.
+redact() {
+  sed -E 's/[0-9a-f]{64,}/<redacted>/g'
+}
+
+# The daemon's and the client's own lines say where the time of a failed start went.
+print_logs() {
+  local log
+  for log in "$TRAIL_HOME"/logs/daemon*.log "$TRAIL_HOME"/logs/cli*.log; do
+    [[ -f "$log" ]] || continue
+    echo "--- ${log##*/}, last 200 lines" >&2
+    tail -n 200 "$log" | redact >&2
+  done
+}
+
+start_daemon() {
+  if ! "$trail" daemon start; then
+    print_logs
+    return 1
+  fi
+}
+
 # A successful stop can also mean the daemon was already gone. Require the
 # listener's acknowledgement, then let that instance finish before restarting.
 stop_and_wait() {
@@ -68,13 +90,15 @@ stop_and_wait() {
   fi
 }
 
-"$trail" daemon start
+TIMEFORMAT='First daemon start took %R s'
+time start_daemon
 "$trail" daemon status | grep -F "Trail daemon is running."
 
 daemon_pid="$(registry_pid)"
 token_relative_path="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["tokenRelativePath"])' "$registry")"
 
-devices="$("$trail" devices --json)"
+TIMEFORMAT='First device list took %R s'
+time { devices="$("$trail" devices --json)"; }
 grep -F '"status":"success"' <<<"$devices"
 if [[ "$host" == "Linux" ]]; then
   grep -F '"devices":[]' <<<"$devices"
@@ -83,6 +107,9 @@ fi
 sessions="$("$trail" sessions --json)"
 grep -F '"status":"success"' <<<"$sessions"
 grep -F '"sessions":[]' <<<"$sessions"
+
+# Where the start and the first discovery spent their time, by the daemon's own lines.
+grep -hE 'Daemon (starting|listening)|Startup step|First discovery' "$TRAIL_HOME"/logs/daemon*.log | redact
 
 stop_and_wait "$daemon_pid"
 
@@ -98,7 +125,7 @@ fi
 # against cancelling the HTTP channel before its `202 Accepted` response has finished writing.
 for iteration in {1..12}; do
   echo "Checking listener shutdown cycle $iteration"
-  "$trail" daemon start >/dev/null
+  start_daemon >/dev/null
   daemon_pid="$(registry_pid)"
   stop_and_wait "$daemon_pid"
 done

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use trail_android::adb_device_tracker::AndroidAdbDeviceTracker;
 use trail_android::command::{SubprocessRunner, bind_mdns_intent};
@@ -69,6 +69,14 @@ use crate::wire::ForeignWatchStreamRelay;
 
 static DEVICE_CATALOG_LOG: Logger = Logger::new(Area::Daemon, "device-catalog");
 static CAPTURE_LOG: Logger = Logger::new(Area::Daemon, "captures");
+static STARTUP_LOG: Logger = Logger::new(Area::Daemon, "startup");
+
+/// Where the time of a start goes: how long `step` took since `since`, which then names now.
+fn startup_step(step: &'static str, since: &mut Instant) {
+    let fields = [("step", LogValue::public(step)), ("milliseconds", LogValue::public(since.elapsed().as_millis()))];
+    STARTUP_LOG.debug("Startup step", &fields);
+    *since = Instant::now();
+}
 
 /// The daemon ready to serve, and what runs beside it for as long as it lives.
 pub struct DaemonComposition {
@@ -119,6 +127,7 @@ struct Platforms {
 
 impl DaemonComposition {
     pub async fn compose(resources: &DaemonBootResources, clock: SharedClock) -> TrailResult<Self> {
+        let mut since = Instant::now();
         let configuration = &resources.configuration;
         let data_directory = &configuration.data_directory;
         // Plugging a device turns its Wi-Fi on only when the user asked (default off): one policy,
@@ -136,6 +145,7 @@ impl DaemonComposition {
             local_network.clone(),
         ));
         physical_device_preferences.load().await;
+        startup_step("preferences", &mut since);
         // Every Trail on this host sees the same devices; one drives a device at a time.
         let owners = device_owners_directory(&|key| std::env::var(key).ok(), &user_home().unwrap_or_default());
         let ownership = Arc::new(FileDeviceOwnershipRegistry::new(FileDeviceOwnershipRegistryConfiguration::new(
@@ -160,6 +170,7 @@ impl DaemonComposition {
         if let Some(ios) = &ios {
             ios.recover_pending_work().await;
         }
+        startup_step("ios-simulators", &mut since);
         let shared_ios_devices = Arc::new(SharedIosDeviceList::new(shared_ios_device_list_file(
             &environment,
             &user_home().unwrap_or_default(),
@@ -208,6 +219,7 @@ impl DaemonComposition {
                 DaemonDeviceCatalogChanges::new(move || adapter.catalog_changes()),
             ]);
         }
+        startup_step("platforms", &mut since);
         let mut runtime = DaemonRuntimeServiceConfiguration::new(resources.daemon_boot_id.clone(), platforms.adapters);
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         let android_engine = Arc::new(
@@ -258,6 +270,7 @@ impl DaemonComposition {
         runtime.local_network = local_network;
         runtime.foreign_devices = provider.as_ref().map(IosDevices::selectable);
         let runtime = DaemonRuntimeService::new(runtime)?;
+        startup_step("runtime", &mut since);
 
         let usage_follow = follow_usage(runtime.clone(), wireless_on_plug);
         let mut application = DaemonApplicationConfiguration::new(
@@ -380,8 +393,10 @@ impl DaemonComposition {
             remote_options.mobile_device = Some(device.mobile_device);
         }
         let remote_access = RemoteAccess::new(data_directory, remote_options);
+        startup_step("services", &mut since);
         let mut composition =
             Self::assemble_with_remote(application, provider, Some(remote_access), vec![usage_follow]).await;
+        startup_step("application", &mut since);
         // Each preview is admitted separately. Shutdown leaves the rest for the next daemon.
         let drawing = composition.application.clone();
         composition._background.push(OwnedTask::spawn(async move {
@@ -431,7 +446,9 @@ impl DaemonComposition {
         let web_mirror = WebMirrorHostTransport::new(configuration.stream_clock.clone());
         configuration.web_mirror_listener = web_mirror.clone();
         let application = DaemonApplication::new(configuration);
+        let mut since = Instant::now();
         application.start_device_follow().await;
+        startup_step("device-follow", &mut since);
         let mut operations: Arc<dyn DaemonOperations> = Arc::new(OperationTable::new(OperationServices {
             application: application.clone(),
             remote_access: remote_access.as_ref().map(|remote| remote.service.clone()),
