@@ -405,14 +405,13 @@ impl CameraSourceSelection {
     }
 
     pub fn with_qr(mut self, payload: Option<String>) -> Result<Self, TrailClientError> {
-        if let Some(text) = &payload {
-            if !matches!(self.source.kind, CameraSourceKind::Blue | CameraSourceKind::Red)
+        if let Some(text) = &payload
+            && (!matches!(self.source.kind, CameraSourceKind::Blue | CameraSourceKind::Red)
                 || text.is_empty()
                 || text.len() > 256
-                || text.contains('\0')
-            {
-                return Err(invalid_source("qr"));
-            }
+                || text.contains('\0'))
+        {
+            return Err(invalid_source("qr"));
         }
         self.qr = payload;
         Ok(self)

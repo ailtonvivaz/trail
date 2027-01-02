@@ -64,7 +64,7 @@ fn object(pairs: &[(&str, &str)]) -> ToolCallValue {
 fn every_file_of_the_valid_corpus_parses() {
     let files = fixtures("valid", &["trail", "json"]);
     let examples = files.iter().filter(|path| path.file_name().unwrap().to_string_lossy().starts_with("example-"));
-    assert_eq!(examples.count(), 4);
+    assert_eq!(examples.count(), 5);
     for path in files {
         let outcome = ScenarioParser::parse(&fs::read_to_string(&path).unwrap());
         assert!(outcome.is_ok(), "{path:?}: {}", outcome.unwrap_err());

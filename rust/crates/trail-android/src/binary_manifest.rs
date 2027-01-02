@@ -114,9 +114,10 @@ fn elements(data: &[u8], build: bool) -> Option<Vec<Element>> {
                 }
             }
             END_ELEMENT_CHUNK if build => {
+                let opened = parents.pop()?;
                 if chunk_header_size < 16
                     || chunk_header_size + 8 > chunk_size
-                    || parents.pop()? != bytes.u32(offset + chunk_header_size + 4)?
+                    || opened != bytes.u32(offset + chunk_header_size + 4)?
                 {
                     return None;
                 }

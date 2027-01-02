@@ -143,10 +143,13 @@ impl ScreenVideoSoundFiles for AppSound {
     }
 }
 
+/// Ends with the file and how its source ended.
+type Producer = OwnedTask<(Recording, TrailResult<()>)>;
+
 struct Track {
     writer: Arc<dyn ScreenVideoSoundTrack>,
     stop: CancellationToken,
-    producer: tokio::sync::Mutex<Option<OwnedTask<(Recording, TrailResult<()>)>>>,
+    producer: tokio::sync::Mutex<Option<Producer>>,
 }
 
 #[async_trait]

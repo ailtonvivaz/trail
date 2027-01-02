@@ -483,18 +483,17 @@ impl CameraSourceSelection {
     }
 
     pub fn with_qr(mut self, payload: Option<String>) -> TrailResult<Self> {
-        if let Some(text) = &payload {
-            if !matches!(self.source.kind, CameraSourceKind::Blue | CameraSourceKind::Red)
+        if let Some(text) = &payload
+            && (!matches!(self.source.kind, CameraSourceKind::Blue | CameraSourceKind::Red)
                 || text.is_empty()
                 || text.len() > 256
-                || text.contains('\0')
-            {
-                return Err(TrailError::new(
-                    TrailErrorCode::InvalidArgument,
-                    "Use 1 to 256 UTF-8 bytes of QR text with a blue or red camera source.",
-                )
-                .detail("field", "qr"));
-            }
+                || text.contains('\0'))
+        {
+            return Err(TrailError::new(
+                TrailErrorCode::InvalidArgument,
+                "Use 1 to 256 UTF-8 bytes of QR text with a blue or red camera source.",
+            )
+            .detail("field", "qr"));
         }
         self.qr = payload;
         Ok(self)

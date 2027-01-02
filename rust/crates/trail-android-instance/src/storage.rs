@@ -177,7 +177,7 @@ fn scratch(record: &Path, name: &str) -> TrailResult<PathBuf> {
         DaemonSecureFile::prepare_directory(&directory).map_err(|_| cleanup_required())?;
     }
     let path = directory.canonicalize().map_err(|_| cleanup_required())?.join(format!("trail-apksim-{name}"));
-    if !path.to_str().is_some_and(|value| !value.contains(char::is_whitespace)) {
+    if path.to_str().is_none_or(|value| value.contains(char::is_whitespace)) {
         return Err(cleanup_required());
     }
     Ok(path)
