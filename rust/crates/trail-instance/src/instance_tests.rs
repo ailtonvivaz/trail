@@ -843,11 +843,11 @@ async fn the_same_device_observation_channels_wake_only_their_own_app() {
 }
 
 #[tokio::test]
-async fn a_closed_video_channel_rejoins_once_without_restarting_the_app_or_replaying_input() {
+async fn a_closed_video_channel_rejoins_without_retiring_the_app_or_replaying_input() {
     use crate::hub::{Consumer, Hub};
     use trail_stream::{ScreenStreamChunkKind as Kind, ScreenStreamEvent};
 
-    for (losses, invalid, attempts) in [(1, false, 2), (2, false, 2), (0, true, 1)] {
+    for (losses, invalid, attempts) in [(1, false, 2), (9, false, 5), (0, true, 1)] {
         let (engine, _) = host();
         engine.video_disconnects.store(losses, Ordering::SeqCst);
         engine.bad_video.store(invalid, Ordering::SeqCst);
@@ -876,11 +876,18 @@ async fn a_closed_video_channel_rejoins_once_without_restarting_the_app_or_repla
             assert_ne!(fresh.epoch, delta.epoch);
             assert_eq!(engine.video_count.load(Ordering::SeqCst), attempts + 1);
         } else {
-            let failure = read().await.unwrap().unwrap_err();
+            if !invalid {
+                // At once, then after 250 ms, 500 ms and 1 s.
+                for deadline in [250_000_001, 750_000_001, 1_750_000_001] {
+                    clock.advance_to_sleep_until(deadline).await;
+                }
+            }
+            let error = read().await.unwrap().unwrap_err().error;
             assert_eq!(
-                failure.error.detail_value("reason"),
-                Some(if invalid { "video_header" } else { "instance_disconnected" })
+                (error.detail_value("reason"), error.code == trail_base::TrailErrorCode::SessionStale),
+                (Some(if invalid { "video_header" } else { "instance_video_interrupted" }), false)
             );
+            assert_eq!(error.retryable, !invalid);
             assert_eq!(engine.video_count.load(Ordering::SeqCst), attempts);
         }
         assert!(!ended.is_cancelled());

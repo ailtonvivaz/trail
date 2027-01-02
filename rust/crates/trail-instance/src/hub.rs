@@ -59,7 +59,7 @@ impl Hub {
         let source = tokio::select! {
             biased;
             _ = closed.cancelled() => return Err(disconnected()),
-            source = control.video() => source?,
+            source = video::open(&*control, &clock) => source?,
         };
         let feed = Arc::new(Feed {
             redraw: self.redraw.clone(),

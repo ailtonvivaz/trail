@@ -1,11 +1,11 @@
 //! H.264 framing for the shared instance feed. Partial packets live on the producer,
 //! independently of each consumer's next read.
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::future::BoxFuture;
-use trail_base::{SharedClock, TrailResult};
+use trail_base::{SharedClock, TrailError, TrailErrorCode, TrailResult};
 use trail_runtime::ScreenGeometry;
 use trail_stream::{
     EncodedScreenChunk, H264AnnexBConverter, ScreenStreamChunkKind as Kind, ScreenStreamCodec, ScreenStreamEpoch,
@@ -13,6 +13,12 @@ use trail_stream::{
 };
 
 use super::{InstanceControl, connection::GeometryFeed, disconnected, hub::Feed, invalid_reply};
+
+/// The wait before each new channel after a loss.
+const REATTACH: [Duration; 4] =
+    [Duration::ZERO, Duration::from_millis(250), Duration::from_millis(500), Duration::from_secs(1)];
+/// A channel that lasts this long earns the attempts back.
+const STABLE_NANOSECONDS: u64 = 5_000_000_000;
 
 pub const MAX_FRAME_BYTES: usize = ScreenStreamLimits::MAXIMUM_PAYLOAD_BYTES;
 
@@ -94,6 +100,75 @@ impl Rate {
     }
 }
 
+/// The engine closes an app's video when the Mac's encoder falls behind, which many apps drawing at
+/// once can cause. The app is still there: only its video is opened again, and its Session stays.
+struct Channel<'a> {
+    control: &'a dyn InstanceControl,
+    clock: &'a SharedClock,
+    losses: usize,
+    reattached_at: u64,
+}
+
+impl<'a> Channel<'a> {
+    fn new(control: &'a dyn InstanceControl, clock: &'a SharedClock) -> Self {
+        Self { control, clock, losses: 0, reattached_at: 0 }
+    }
+
+    async fn open(&mut self) -> TrailResult<Box<dyn Video>> {
+        match self.control.video().await {
+            Err(error) => self.reopen(error).await,
+            source => source,
+        }
+    }
+
+    /// The caller has already dropped the channel that failed with `error`.
+    async fn reopen(&mut self, mut error: TrailError) -> TrailResult<Box<dyn Video>> {
+        loop {
+            let lost = matches!(error.detail_value("reason"), Some("instance_disconnected" | "engine_busy"));
+            if !lost || self.control.ended().is_cancelled() {
+                return Err(error);
+            }
+            let Some(wait) = REATTACH.get(self.losses) else { return Err(interrupted()) };
+            self.losses += 1;
+            super::registry::LOG.debug(
+                "Restoring the app video after a closed channel",
+                &[("error.code", trail_logging::LogValue::public(error.code))],
+            );
+            if !wait.is_zero() {
+                self.clock.sleep_for(*wait).await;
+            }
+            match self.control.video().await {
+                Ok(source) => {
+                    self.reattached_at = self.clock.now();
+                    return Ok(source);
+                }
+                Err(next) => error = next,
+            }
+        }
+    }
+
+    fn received(&mut self, now: u64) {
+        if now.saturating_sub(self.reattached_at) >= STABLE_NANOSECONDS {
+            self.losses = 0;
+        }
+    }
+}
+
+/// Never a stale Session: the app runs, and the viewer may ask for its video again.
+fn interrupted() -> TrailError {
+    TrailError::new(
+        TrailErrorCode::Timeout,
+        "The app's video was interrupted. Try again, or close other app instances if it continues.",
+    )
+    .retryable(true)
+    .detail("reason", "instance_video_interrupted")
+}
+
+/// The first channel of a feed, with the same patience as the ones that follow.
+pub(super) async fn open(control: &dyn InstanceControl, clock: &SharedClock) -> TrailResult<Box<dyn Video>> {
+    Channel::new(control, clock).open().await
+}
+
 pub(super) async fn produce(
     mut source: Box<dyn Video>,
     control: &dyn InstanceControl,
@@ -102,9 +177,7 @@ pub(super) async fn produce(
     geometry: &GeometryFeed,
 ) -> TrailResult<()> {
     let mut encoder = Framing::default();
-    // A short-lived encoder connection must not retire the app's shared Session.
-    // Retry one transport loss. Only a stable replacement earns another retry.
-    let mut reattached_at: Option<u64> = None;
+    let mut channel = Channel::new(control, clock);
     let mut rate = Rate::new();
     loop {
         let frame = tokio::select! {
@@ -112,7 +185,7 @@ pub(super) async fn produce(
             _ = feed.synchronize.notified(), if !encoder.fresh => {
                 // The engines start each new viewer with configuration and a keyframe.
                 drop(source);
-                source = control.video().await?;
+                source = channel.open().await?;
                 encoder.fresh = true;
                 rate = Rate::new();
                 continue;
@@ -122,34 +195,26 @@ pub(super) async fn produce(
                     super::registry::LOG.debug("Reattaching the viewer after an app relaunch",
                         &[("error.code", trail_logging::LogValue::public(error.code))]);
                     drop(source);
-                    source = control.video().await?;
+                    source = channel.open().await?;
                     encoder.fresh = true;
                     rate = Rate::new();
                     continue;
                 }
-                Err(error) if error.detail_value("reason") == Some("instance_disconnected")
-                    && !control.ended().is_cancelled()
-                    && reattached_at.is_none() =>
-                {
-                    super::registry::LOG.debug("Restoring the app video after a closed channel",
-                        &[("error.code", trail_logging::LogValue::public(error.code))]);
+                Err(error) => {
                     drop(source);
-                    source = control.video().await?;
-                    reattached_at = Some(clock.now());
+                    source = channel.reopen(error).await?;
                     encoder.fresh = true;
                     rate = Rate::new();
                     continue;
                 }
-                result => result?,
+                Ok(frame) => frame,
             },
         };
         let viewport = frame.geometry;
         let changed = encoder.current.as_ref().map(|value| value.0) != Some(viewport);
         let stamp = clock.now();
         let chunks = encoder.encode(frame, stamp)?;
-        if reattached_at.is_some_and(|at| stamp.saturating_sub(at) >= 5_000_000_000) {
-            reattached_at = None;
-        }
+        channel.received(stamp);
         if changed {
             geometry.record_frame(viewport);
         }
