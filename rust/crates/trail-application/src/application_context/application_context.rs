@@ -452,16 +452,15 @@ impl SessionApplicationContext {
     /// right before its process is ended for a relaunch, so that
     /// [`Self::await_foreground_after_relaunch`] can take that end and the app in front again as the
     /// confirmation; [`Self::relaunch_terminated`] comes between the two. A read confirms the
-    /// relaunch of an app not known to run, whose end nothing would tell, and every one where the
-    /// observation tells less than a read.
+    /// relaunch of an app not known to run in front, whose end the observation does not show, and
+    /// every one where the observation tells less than a read.
     pub fn expect_relaunch(&self, application_id: &str) -> bool {
         let mut state = self.lock();
-        let runs = state
-            .observation
-            .as_ref()
-            .and_then(|observation| observation.run_state.as_ref())
-            .and_then(|run_state| run_state.is_running(application_id));
-        let follows = runs == Some(true)
+        let runs_in_front = state.observation.as_ref().is_some_and(|observation| {
+            let runs = observation.run_state.as_ref().and_then(|run_state| run_state.is_running(application_id));
+            runs == Some(true) && observation.surface.foreground_application_id() == Some(application_id)
+        });
+        let follows = runs_in_front
             && self.0.connection.application_context_heartbeat() == ApplicationContextHeartbeat::RarerWhenQuiet;
         state.relaunch = follows.then(|| Relaunch {
             application_id: application_id.to_owned(),

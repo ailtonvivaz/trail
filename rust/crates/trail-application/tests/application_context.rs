@@ -436,11 +436,21 @@ async fn a_relaunch_is_read_at_once_when_the_observation_would_not_tell_it() {
         Lost,
         TellsLess,
         NotRunning,
+        Behind,
     }
-    for (name, case) in [("lost", Case::Lost), ("tells less", Case::TellsLess), ("not running", Case::NotRunning)] {
+    for (name, case) in [
+        ("lost", Case::Lost),
+        ("tells less", Case::TellsLess),
+        ("not running", Case::NotRunning),
+        ("behind another app", Case::Behind),
+    ] {
         let f = match case {
             Case::Lost => observing(in_front(1)).await,
             Case::NotRunning => observing(ended(1)).await,
+            Case::Behind => {
+                let other = ApplicationSurface::Application("app.second".to_owned());
+                observing(running(other, 1, &["app.first", "app.second"])).await
+            }
             Case::TellsLess => {
                 let f = quiet(in_front(1));
                 f.context.start().await.unwrap();
@@ -459,7 +469,7 @@ async fn a_relaunch_is_read_at_once_when_the_observation_would_not_tell_it() {
                 f.connection.emit(in_front(2));
                 wait_for_observation(&f.context, "app.first", 2).await;
             }
-            Case::TellsLess => {}
+            Case::TellsLess | Case::Behind => {}
         }
         assert!(f.context.await_foreground_after_relaunch("app.first", RELAUNCH_TIMEOUT).await.unwrap());
         assert_eq!(f.connection.pull_count(), 2, "{name}");
